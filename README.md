@@ -245,7 +245,7 @@ Theo [quy tắc tài liệu](rules/core/docs.md), bạn giao việc và chốt q
 | ---------------------------------------------------------------- | --------------------------------------------- |
 | [`frontend-design-audit`](skills/frontend-design-audit/SKILL.md) | Tắt        |
 | [`prototype`](skills/prototype/SKILL.md)                         | Prototype bỏ được trước khi chốt hướng        |
-| [`kyant-ui-rules`](skills/kyant-ui-rules/SKILL.md) | Bộ luật UI của chủ, đọc trước mọi mock/build/review UI |
+| [`kyant-ui-rules`](skills/kyant-ui-rules/SKILL.md) | Rà một mock hoặc build UI theo `rules/frontend.md`, từng rule một |
 | [`liquid-glass-design`](skills/liquid-glass-design/SKILL.md) | Liquid Glass iOS 26: SwiftUI, UIKit, WidgetKit |
 | [`design-system`](skills/design-system/SKILL.md) | Rút token ra `DESIGN.md` + preview, chấm UI 10 tiêu chí, soi AI slop |
 | [`make-interfaces-feel-better`](skills/make-interfaces-feel-better/SKILL.md) | Chi tiết làm UI mượt: radius lồng nhau, căn quang học, `tabular-nums`, transition, hit area |

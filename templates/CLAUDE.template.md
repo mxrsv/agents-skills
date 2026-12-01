@@ -19,7 +19,7 @@
 
 ## Frontend
 
-- New or reshaped UI: read `{{kyant-ui-rules}}` (or your UI rulebook) before building.
+- New or reshaped UI: read `{{frontend-rules}}` (or your UI rulebook) before building.
 - Design means assembly (motion, assets, interaction, depth), not generated static CSS alone.
 - Not done until eye-approved on a screenshot or recording: a passing build is not finished.
 - Scope: rendered output, interaction or UI behavior, not refactors with unchanged output.

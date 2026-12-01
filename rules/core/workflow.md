@@ -12,10 +12,10 @@
 
 ## Done check
 
-- Before the first edit of a task, state the pass/fail check that shows it is done; done also needs the gates the task triggers: skill `build-review`, and for UI the worst-case break-test and the owner-runtime screenshot in `kyant-ui-rules`.
+- Before the first edit of a task, state the pass/fail check that shows it is done; done also needs the gates the task triggers: skill `build-review`, and for UI the worst-case break-test and the owner-runtime screenshot in `rules/frontend.md`.
 - The check is a test, typecheck, build exit code, or a screenshot beside the mock. Work with no such check (a UI direction, copy, marketing) uses a side-by-side against a named reference, then the owner's eye; with no reference yet, ask for one.
 - The agent verifies its own work: run the change the way a user would (drive the app, call the endpoint, run the CLI), not only its tests; a repo `verify` skill, when present, says how. Never hand the owner a check the agent can run itself; the owner's eye is for taste and approval, not for finding whether it works.
-- Verification runs in the background: headless browser (`mcp__playwright__*`), simulator without the live panel, no Claude in Chrome and no window on the owner's screen unless the owner asks to watch. A check that can only run in the foreground (a native macOS window) → say so and ask first. The owner-runtime screenshot in `kyant-ui-rules` is a separate step for the owner's approval: it comes after the agent's own checks pass, not instead of them.
+- Verification runs in the background: headless browser (`mcp__playwright__*`), simulator without the live panel, no Claude in Chrome and no window on the owner's screen unless the owner asks to watch. A check that can only run in the foreground (a native macOS window) → say so and ask first. The owner-runtime screenshot in `rules/frontend.md` is a separate step for the owner's approval: it comes after the agent's own checks pass, not instead of them.
 - A check still failing after three fix rounds → stop and report what was tried and the remaining failure; do not keep guessing.
 - Flaky test → find the cause; never skip it, add sleeps or retry until it passes. No cause found → keep the test, report the check as blocked, and delete it only on the owner's yes, recording why.
 - Run the cheap checks (typecheck, lint, unit tests, build) before the slow ones (E2E, driving the app), and all of them before a commit or PR.
