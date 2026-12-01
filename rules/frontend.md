@@ -57,7 +57,8 @@ Review of a finished mock or build: skill `kyant-ui-rules`. Decisions surviving 
   where no icon is clear or a risk must be unmissable. Icon-only controls keep an accessible name and a tooltip.
 - **Two text styles per card.** One prominent style plus one quiet style. No bolded single number inside a
   quiet line.
-- **No em dash in product copy.** Strings and text the user reads use a period, comma, colon or parentheses.
+- **No em dash in product copy.** Strings and text the user reads (labels, toasts, errors, empty states, tooltips, release
+  notes) use a period, comma, colon or parentheses instead. Code comments and the owner's own words are not copy.
 - **The figure leads.** The key number (and its unit when the unit is the point) is larger and brighter than
   the label beside it.
 
@@ -78,8 +79,10 @@ Review of a finished mock or build: skill `kyant-ui-rules`. Decisions surviving 
   structure), not only recoloured.
 - **One real icon library.** One set, one stroke and weight, licence known. No emoji, no ASCII stand-ins
   (`>_`, plain arrows). Entities with a logo (agents, tools, providers) show the logo. A mock draws its icons from that same library and notes the symbol name beside each; a hand-drawn stand-in is labelled as one, so the owner never approves a shape the build cannot ship.
-- **No AI-sparkle icon, no native tooltip.** Sparkles label a control "AI" instead of saying what it does: pick an
-  icon for the action itself. Tooltips use the repo's styled tooltip, never the native `title` attribute.
+- **No AI-sparkle icon, no native tooltip.** A sparkles icon (any set: `Sparkles`, SF Symbol `sparkles`, Material
+  `auto_awesome`) labels a control "AI" instead of saying what it does: pick an icon for the action itself (a bot for
+  agent work, a shield for an automatic mode). A tooltip uses the repo's styled tooltip component, never the native
+  `title` attribute; `title` stays only where it is the accessible name of embedded content (`iframe`, `embed`).
 - **Icons stand alone.** No permanent box or border around an icon; a small soft background appears only on
   hover of that icon. No stacked hover layers.
 - **No focus ring.** Buttons, rows and items get no ring; keyboard focus looks like hover. Only text inputs get
@@ -108,7 +111,8 @@ Review of a finished mock or build: skill `kyant-ui-rules`. Decisions surviving 
 - **Every write can be undone.** A change to the user's data offers Undo; a destructive write that cannot
   be undone gets a confirmation that names the target and the consequence.
 - **Every way in has a way out.** A state the user can enter (snooze, hide, archive, close, mute) can be left, and
-  the user can see that it is on. A one-way door is a bug.
+  the user can see that it is on and list what is in it. Snooze needs unsnooze and a place to see the snoozed items;
+  close needs reopen. A one-way door is a bug; when it is intended, say so and confirm it as a destructive write.
 
 ## 8. Data and motion (D, M)
 
@@ -142,9 +146,10 @@ Review of a finished mock or build: skill `kyant-ui-rules`. Decisions surviving 
 - **A mock is enough when five answers are yes.** (1) Every page × state is drawn or declared. (2) Worst-case data was tried and nothing is cut or shifts. (3) Every visible thing has a real source: library icon, app block or a block marked new, a number the app can compute, illustration marked as such. (4) Every settled decision traces to a spec line and every guess sits in the Inferred list. (5) A fresh agent that did not draw it found no major gap (mock-review). Whole-app mocks add one gate: the real window beside the mock, per page and look ("Check in the owner's runtime").
 
 - **Hit every surface.** The common defect is a change that works on the path tested and is missing everywhere
-  else. Before calling UI work done, walk the repo's surfaces (every entry point to the feature, each client or
-  window size, light and dark, each connection or data mode, reverse states, translated copy) and say which
-  applied and what was checked.
+  else. Before calling UI work done, walk the repo's surfaces and say which applied and what was checked: every entry
+  point to the feature (main view, settings, menu or command palette, keyboard shortcut), each client or window size,
+  light and dark, each data or connection mode (local, remote, empty, many), reverse states, translated copy, and
+  the docs that now describe it wrongly. Fixing one entry point is not fixing the feature.
 - **Break it before inviting.** Feed worst-case data to the built UI and fix what breaks before the owner
   looks.
 - **Check in the owner's runtime.** Stop older instances, run the owner's own dev command on the checkout they
