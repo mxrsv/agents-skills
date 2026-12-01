@@ -1,7 +1,8 @@
 ---
 name: remotion-best-practices
 description: Router for all Remotion skills
-version: 4.0.541
+metadata:
+  version: 4.0.541
 ---
 
 ## Preserve user changes
