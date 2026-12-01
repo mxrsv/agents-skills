@@ -28,5 +28,5 @@ seven lines.
 Each finding names the element and the state.
 
 The session that owns the mock places each finding: a real trade-off becomes a switch in the mock's
-rail, an undrawn state goes to `notShown` with the intended behaviour, an inferred line goes to the
+top bar, an undrawn state goes to `notShown` with the intended behaviour, an inferred line goes to the
 spec's "Inferred, not decided" list.

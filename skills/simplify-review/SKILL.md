@@ -114,7 +114,7 @@ When the owner asks to see the picks, spawn one `sonnet` agent:
 - **It views every pair** and keeps any line that is the only place a consequence is stated.
 - **The page** is a copy of `~/.claude/templates/mock-shell.html` (the one mock shell) in the output folder: axis
   `item`, axis `view` (`after` | `before`), presets the full recommendation, then `Trước` and `Sau`
-  naming only `view`, `notShown` for items with no visible change, the render plus a 2× crop of the
+  naming only `view`, `notShown` for items with no visible change (each as "thing → intended behaviour"; the checker requires the arrow), the render plus a 2× crop of the
   changed region.
 
 View the "after" of each judgement item yourself, open the page yourself, list per item what goes and
