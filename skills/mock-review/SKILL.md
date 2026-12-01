@@ -1,6 +1,6 @@
 ---
 name: mock-review
-description: Review an HTML mock before any code is written, by an agent that did not draw it. It asks whether each element has a job, whether the flow dead-ends, whether bad-data states are drawn or declared, whether the mock reuses the app's blocks, and which lines the owner approved. Use when the owner says "rà mock", "review mock", "mock này có gì thừa", or asks for a second look at a mock; run it unasked when a mock changes an existing task flow, before it becomes requirements. Not for the built app (build-review), removal in shipped code (simplify-review) or the look of a page (the owner's eye under kyant-ui-rules).
+description: Review an HTML mock before code, by an agent that did not draw it — does each element have a job, does the flow dead-end, are bad-data states covered, are the app's blocks reused, which lines did the owner approve. Use on "rà mock", "review mock", "mock này có gì thừa" or a second look at a mock; run unasked when a mock changes an existing task flow. Not for the built app (build-review), removal in shipped code (simplify-review) or the look (kyant-ui-rules).
 argument-hint: "<mock.html> [model]"
 ---
 

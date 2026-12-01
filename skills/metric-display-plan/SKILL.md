@@ -1,6 +1,6 @@
 ---
 name: metric-display-plan
-description: Before any UI mock, mock brief or design-direction round for a surface that shows several pieces of data (overview, dashboard, status page, summary card, settings with readings), work out per element what question the user brings to it and what kind of data it is, choose a form for each element from that, and only then generate ideas and layouts. Use it whenever you are about to mock, sketch, brief subagents for, or propose directions for a data-bearing screen — "làm mock", "dựng mock Overview", "đề xuất cách hiển thị", "thiết kế lại dashboard", "mock nhanh cho tôi", "redesign the overview" — and whenever every element on a screen is drifting into the same tile, the same number-plus-chart, or the owner says the ideas feel limited or samey. Not for building or judging the finished UI (kyant-ui-rules).
+description: Before mocking, briefing or proposing directions for a screen that shows several pieces of data (overview, dashboard, status page, summary card), decide per element the user's question and the data kind, pick its form, then generate layouts. Use on "làm mock", "dựng mock Overview", "đề xuất cách hiển thị", "thiết kế lại dashboard", "redesign the overview", or when elements drift into the same tile or the owner calls the ideas samey. Not for building or judging finished UI (kyant-ui-rules).
 metadata:
   origin: user
 ---

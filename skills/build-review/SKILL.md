@@ -1,6 +1,6 @@
 ---
 name: build-review
-description: After a feature is built and before the owner is asked to look, a fresh read-only agent tries to break it along the real code paths, covering readiness, a function that lost its way in, data safety, cancel and concurrency, and what the feature depends on saying no. For native, web and backend work alike. Use when a feature changes or deletes user data, handles auth or money, runs external commands or parallel work, touches a system permission or changes how a task is reached; before a cut-over; or when the owner says "rà build", "phá thử", "nghiệm thu", "build review". Not for a mock (mock-review), bugs across a diff (the code-reviewer agent), removal (simplify-review) or the look, which is the owner's eye.
+description: Before the owner looks at a built feature, a fresh read-only agent tries to break it along real code paths (readiness, data safety, cancel, concurrency, dependencies saying no), for native, web or backend. Use when a feature changes or deletes user data, handles auth or money, runs external commands or parallel work, touches a system permission or changes how a task is reached; before a cut-over; or on "rà build", "phá thử", "nghiệm thu", "build review". Not for mocks (mock-review), diff bugs (code-reviewer agent), removal (simplify-review) or the look.
 argument-hint: "<feature or plan> [model]"
 ---
 
