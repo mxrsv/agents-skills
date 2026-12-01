@@ -53,6 +53,7 @@ skill `decision-traceability`.
   where no icon is clear or a risk must be unmissable. Icon-only controls keep an accessible name and a tooltip.
 - **Two text styles per card.** One prominent style plus one quiet style. No bolded single number inside a
   quiet line.
+- **No em dash in product copy.** Strings and text the user reads use a period, comma, colon or parentheses.
 - **The figure leads.** The key number (and its unit when the unit is the point) is larger and brighter than
   the label beside it.
 
@@ -73,6 +74,8 @@ skill `decision-traceability`.
   structure), not only recoloured.
 - **One real icon library.** One set, one stroke and weight, licence known. No emoji, no ASCII stand-ins
   (`>_`, plain arrows). Entities with a logo (agents, tools, providers) show the logo. A mock draws its icons from that same library and notes the symbol name beside each; a hand-drawn stand-in is labelled as one, so the owner never approves a shape the build cannot ship.
+- **No AI-sparkle icon, no native tooltip.** Sparkles label a control "AI" instead of saying what it does: pick an
+  icon for the action itself. Tooltips use the repo's styled tooltip, never the native `title` attribute.
 - **Icons stand alone.** No permanent box or border around an icon; a small soft background appears only on
   hover of that icon. No stacked hover layers.
 - **No focus ring.** Buttons, rows and items get no ring; keyboard focus looks like hover. Only text inputs get
@@ -100,6 +103,8 @@ skill `decision-traceability`.
 - **Overlays close easily.** Every modal and popover closes on outside click and Esc.
 - **Every write can be undone.** A change to the user's data offers Undo; a destructive write that cannot
   be undone gets a confirmation that names the target and the consequence.
+- **Every way in has a way out.** A state the user can enter (snooze, hide, archive, close, mute) can be left, and
+  the user can see that it is on. A one-way door is a bug.
 
 ## 8. Data and motion (D, M)
 
@@ -132,6 +137,10 @@ skill `decision-traceability`.
   instead of drawn.
 - **A mock is enough when five answers are yes.** (1) Every page × state is drawn or declared. (2) Worst-case data was tried and nothing is cut or shifts. (3) Every visible thing has a real source: library icon, app block or a block marked new, a number the app can compute, illustration marked as such. (4) Every settled decision traces to a spec line and every guess sits in the Inferred list. (5) A fresh agent that did not draw it found no major gap (mock-review). Whole-app mocks add one gate: the real window beside the mock, per page and look ("Check in the owner's runtime").
 
+- **Hit every surface.** The common defect is a change that works on the path tested and is missing everywhere
+  else. Before calling UI work done, walk the repo's surfaces (every entry point to the feature, each client or
+  window size, light and dark, each connection or data mode, reverse states, translated copy) and say which
+  applied and what was checked.
 - **Break it before inviting.** Feed worst-case data to the built UI and fix what breaks before the owner
   looks.
 - **Check in the owner's runtime.** Stop older instances, run the owner's own dev command on the checkout they

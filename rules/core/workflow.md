@@ -24,6 +24,7 @@
 - Each commit message ends with a `Verified:` trailer naming what ran (`Verified: e2e checkout + screenshot`, `Verified: unit + typecheck`), or `Verified: none` with the reason.
 - Report "done / fixed / passing" only after the check ran, with its command and output pasted as evidence.
 - Once the check and its gates pass, stop and report; name further improvements in one line instead of doing them.
+- A rule that fights the task in front of you → say so and get the owner's sign-off before breaking it; any exception states its reason in the code or the report.
 
 ## Safety
 
