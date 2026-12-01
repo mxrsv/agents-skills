@@ -18,6 +18,17 @@ skill `decision-traceability`.
 - **Reference first, then directions.** No direction yet → ask the owner for a reference (app, screenshot,
   site). Then render 2–3 directions that follow it, differing in layout, not only colour, on a mock with
   switches. Never build from adjectives alone.
+- **Who and what job, before drawing.** Before any mock, write one line: who uses this screen and the one job
+  it does for them. Missing → propose one and confirm, so directions answer a question instead of only differing
+  in style.
+- **The agent writes the numbers.** Before drawing a direction, write a short plan: 4–6 named colours with hex,
+  the role of each type style, a rough wireframe; reread it for generic defaults. The owner corrects it by word or
+  by eye and is never asked to write hex or type specs. Where the repo's `DESIGN.md` already fixes these, read
+  them from it and plan only what it leaves open.
+- **Taste arrives as named avoids.** The owner states taste as "tránh X". Record each as one specific visible
+  pattern (pill buttons, cream background), tied to the element or screenshot it was said about, never as an
+  adjective; a vague avoid only moves the model to another default look. After the first render, extend the list
+  and keep it in the repo's `DESIGN.md`. Write "never" only for a hard ban: the model treats it as absolute.
 - **First glance is written down.** Before drawing a screen, write what the eye must hit first and second.
   That item is the largest or most contrasting thing on the screen.
 - **Product taste stays in the repo.** Brand colour, font, light/dark and background come from the repo's
