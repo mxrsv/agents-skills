@@ -1,0 +1,26 @@
+#!/bin/zsh
+# worktree-sweep: DRY RUN. Lists git worktrees under the tinysift repos with
+# size, age, and whether the branch is merged into origin/main. Deletes nothing.
+# Usage: worktree-sweep [min_age_days=7]
+min_age=${1:-7}
+root=~/Documents/Development/Personal/tinysift
+now=$(date +%s)
+printf "%-7s %-5s %-9s %s\n" SIZE "AGE(d)" MERGED PATH
+for repo in $root/tinysift-core $root/tiny-cli $root; do
+  [ -d $repo/.git -o -f $repo/.git ] || continue
+  git -C $repo worktree list --porcelain | awk '/^worktree /{p=$2} /^branch /{b=$2} /^$/{print p"\t"b; p="";b=""}' |
+  while IFS=$'\t' read -r wt branch; do
+    [ "$wt" = "$repo" ] && continue
+    [ -d "$wt" ] || continue
+    age=$(( (now - $(/usr/bin/stat -f %m "$wt")) / 86400 ))
+    merged=no
+    if [ -n "$branch" ] && git -C $repo merge-base --is-ancestor "$branch" origin/main 2>/dev/null; then merged=yes; fi
+    [ -z "$branch" ] && merged=detached
+    dirty=""; [ -n "$(git -C "$wt" status --porcelain 2>/dev/null | head -1)" ] && dirty=" [DIRTY]"
+    if [ $age -ge $min_age -o "$merged" = yes ]; then
+      printf "%-7s %-5s %-9s %s%s\n" "$(du -sh "$wt" 2>/dev/null | cut -f1)" $age $merged "$wt" "$dirty"
+    fi
+  done
+done | sort -rh
+echo "--- scratch dirs older than ${min_age}d (not deleted)"
+find ~/scratch -mindepth 2 -maxdepth 2 -type d -mtime +$min_age -exec du -sh {} + 2>/dev/null | sort -rh | head -20
