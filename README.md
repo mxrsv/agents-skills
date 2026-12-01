@@ -6,7 +6,7 @@ Luật được nạp thế nào trong một phiên:
 
 ```mermaid
 flowchart TD
-    S([Phiên Claude Code]) --> A["CLAUDE.md<br/>từ presets/ hoặc templates/<br/>cách làm việc · UI · Computer Use"]
+    S([Phiên Claude Code]) --> A["CLAUDE.md<br/>từ templates/<br/>cách làm việc · UI · Computer Use"]
     S --> O["output-styles/<br/>giọng, độ dài, format trả lời"]
     S --> C["rules/core/<br/>workflow — luôn nạp"]
     S --> T{"Đang đụng file nào?"}
@@ -35,11 +35,9 @@ flowchart TD
     B -- "có" --> DB["diagnosing-bugs<br/>bằng chứng trước khi sửa"]
     B -- "không" --> TH{"Đến ngưỡng spec?"}
     TH -- "mơ hồ · kiến trúc · được yêu cầu" --> SP["Spec<br/>docs/specs/"]
-    SP -- "kéo dài nhiều phiên" --> PL["Plan<br/>docs/plans/"]
     TH -- "task rõ ràng" --> I["Làm đúng scope<br/>git status trước"]
     DB --> I
-    SP -- "trong một phiên" --> I
-    PL --> I
+    SP --> I
     I --> UI{"Đổi UI?"}
     UI -- "có" --> IM["kyant-ui-rules + screenshot<br/>user duyệt bằng mắt"]
     UI -- "không" --> RC["/code-review"]
@@ -57,7 +55,7 @@ flowchart TD
 <h1 align="center">agents-skills</h1>
 
 <p align="center">
-  Bộ toolkit của <strong>Kyant</strong> — custom agents, skills, rules &amp; vibe-coding presets cho
+  Bộ toolkit của <strong>Kyant</strong> — custom agents, skills, rules &amp; templates cho
   <a href="https://claude.com/claude-code">Claude Code</a> và
   <a href="https://github.com/openai/codex">Codex</a>, dựng từ lúc livestream hàng ngày.
 </p>
@@ -75,7 +73,7 @@ flowchart TD
   <a href="#cách-dùng">Cài bằng CLI</a> ·
   <a href="#agents">Agents</a> ·
   <a href="#skills">Skills</a> ·
-  <a href="#claudemd-presets-vibe-coding">Presets</a>
+  <a href="#claudemd-template">Template</a>
 </p>
 
 ---
@@ -92,7 +90,6 @@ Một vài lệnh hay dùng:
 
 ```bash
 npx github:mxrsv/agents-skills install --all
-npx github:mxrsv/agents-skills install --preset kyant-vibe
 npx github:mxrsv/agents-skills install --skill brainstorm --agent planner
 npx github:mxrsv/agents-skills list
 ```
@@ -110,7 +107,7 @@ npx github:mxrsv/agents-skills install
 
 Luồng tương tác:
 
-1. Chọn cái cần cài — hết, skills/agents/rules, một **CLAUDE.md preset**, hoặc chọn từng mục (`1 3 5`, `1-4`, hoặc `a`)
+1. Chọn cái cần cài — hết, skills/agents/rules, hoặc chọn từng mục (`1 3 5`, `1-4`, hoặc `a`)
 2. Platform — **Claude Code**, **Codex**, hoặc **cả hai**
 3. Target — global (`~/.claude` / `~/.codex`) hoặc local (`./.claude` / `./.codex`)
 4. Bỏ qua hoặc ghi đè file đã có
@@ -125,8 +122,7 @@ Luồng tương tác:
    3) All agents
    4) All commands
    5) All rules
-   6) CLAUDE.md preset…
-   7) Pick specific skills…
+   6) Pick specific skills…
    …
 
 ════════════════════════════════════════
@@ -151,9 +147,7 @@ npx github:mxrsv/agents-skills install --skill brainstorm --agent planner
 npx github:mxrsv/agents-skills install --local --all
 npx github:mxrsv/agents-skills install --codex --skills --commands
 npx github:mxrsv/agents-skills install --both --skill brainstorm
-npx github:mxrsv/agents-skills install --preset kyant-vibe
 npx github:mxrsv/agents-skills list
-npx github:mxrsv/agents-skills list presets
 ```
 
 Clone một lần (không phải `npx` fetch lại):
@@ -184,7 +178,6 @@ Claude Code tự nhận agents (`Agent` tool) và skills (`Skill` tool) từ fro
 | [`skills/`](skills/)       | Skill — nguồn chuẩn; symlink sang `~/.agents/skills` cho Codex / Cursor |
 | [`rules/`](rules/)         | Rules luôn nạp + theo path                           |
 | [`templates/`](templates/) | Starter `AGENTS.md` / `CLAUDE.md` + cấu trúc project |
-| [`presets/`](presets/)     | Preset `CLAUDE.md` có tên (live vibe-coding)         |
 | [`hooks/`](hooks/)         | File-guard (tên junk, file quá lớn)                  |
 | [`assets/`](assets/)       | Media cho README                                     |
 
@@ -222,12 +215,11 @@ Hai reviewer nạp các skill này qua `skills:` hoặc Skill tool; người dù
 
 ### Khám phá & lập plan
 
-Theo [quy tắc tài liệu](rules/core/docs.md), bạn giao việc và chốt quyết định trong chat. Spec ở `docs/specs/YYYY-MM-DD-<slug>.md` giữ yêu cầu và tiêu chí nghiệm thu; [skill planning](skills/planning/SKILL.md) viết cách triển khai, checklist, bằng chứng kiểm chứng và bàn giao vào `docs/plans/YYYY-MM-DD-<slug>.md`, liên kết tới spec thay vì chép lại yêu cầu. Không cần issue key hay dịch vụ theo dõi bên ngoài. Khi toàn bộ phạm vi được nghiệm thu, spec và plan được giữ làm lịch sử; kiến thức còn áp dụng được chắt vào tài liệu sống. Việc nhỏ, rõ ràng không bắt buộc có spec hay plan.
+Theo [quy tắc tài liệu](rules/core/docs.md), bạn giao việc và chốt quyết định trong chat. Spec ở `docs/specs/YYYY-MM-DD-<slug>.md` giữ yêu cầu, tiêu chí nghiệm thu, quyết định của owner và mục `## Status` để bàn giao; không có file plan, cách triển khai nằm trong plan mode hoặc chat. Không cần issue key hay dịch vụ theo dõi bên ngoài. Khi toàn bộ phạm vi được nghiệm thu, spec được giữ làm lịch sử; kiến thức còn áp dụng được chắt vào tài liệu sống. Việc nhỏ, rõ ràng không bắt buộc có spec.
 
 | Skill                                                                            | Mô tả                                                          |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | [`brainstorm`](skills/brainstorm/SKILL.md)                                       | Trước khi build — làm rõ nhu cầu, so hướng làm, chốt spec      |
-| [`planning`](skills/planning/SKILL.md)                                           | Plan thực thi khi phạm vi đã rõ                                |
 | [`codebase-onboarding`](skills/codebase-onboarding/SKILL.md)                     | Bản đồ kiến trúc nhanh cho repo lạ                             |
 | [`research`](skills/research/SKILL.md) | Agent nền tra nguồn gốc (docs, source, spec), ghi kết quả có trích dẫn ra file Markdown |
 | [`interview-me`](skills/interview-me/SKILL.md)                                   | Phỏng vấn từng câu để moi ý định thật                          |
@@ -308,21 +300,13 @@ Cài dưới `~/.agents/skills` rồi symlink vào Claude Code / Codex. CLI mặ
 | [`skill-comply`](skills/skill-comply/SKILL.md)                   | [affaan-m/ECC](https://github.com/affaan-m/ECC) (MIT), bỏ tests/fixtures                        |
 | [`github-actions-efficiency`](skills/github-actions-efficiency/SKILL.md) | [github/awesome-copilot](https://github.com/github/awesome-copilot) (MIT), thêm đo script + skip gates                    |
 
-## CLAUDE.md presets (vibe coding)
+## CLAUDE.md template
 
-Preset livestream **Kyant** + template trung lập để fork.
-
-| Path                                                           | Là gì                                                                               |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| [`templates/CLAUDE.template.md`](templates/CLAUDE.template.md) | `CLAUDE.md` global trung lập — điền `{{placeholders}}`                              |
-| [`presets/kyant-vibe/`](presets/kyant-vibe/)                   | Preset vibe-coding **Kyant** (giọng Việt, trả lời ngắn, frontend gates, hard rules) |
+[`templates/CLAUDE.template.md`](templates/CLAUDE.template.md) — `CLAUDE.md` global trung lập, điền `{{placeholders}}`.
 
 ```bash
-npx github:mxrsv/agents-skills install --preset kyant-vibe
-cp templates/CLAUDE.template.md ~/.claude/CLAUDE.md   # hoặc bắt đầu từ template
+cp templates/CLAUDE.template.md ~/.claude/CLAUDE.md
 ```
-
-Presets ghi `CLAUDE.md` vào target cài. Ghép với [`rules/`](rules/) để link hard-rule resolve được. Fork preset thoải mái — ngôn ngữ và emoji là gu, không phải luật.
 
 ## Rules & templates
 

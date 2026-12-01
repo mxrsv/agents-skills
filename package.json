@@ -12,7 +12,6 @@
     "commands/",
     "rules/",
     "templates/",
-    "presets/",
     "assets/",
     "README.md"
   ],

@@ -6,7 +6,7 @@ How rules load in a session:
 
 ```mermaid
 flowchart TD
-    S([Claude Code session]) --> A["CLAUDE.md<br/>from presets/ or templates/<br/>working method · UI · Computer Use"]
+    S([Claude Code session]) --> A["CLAUDE.md<br/>from templates/<br/>working method · UI · Computer Use"]
     S --> O["output-styles/<br/>reply voice, length, format"]
     S --> C["rules/core/<br/>workflow — always loaded"]
     S --> T{"Which file is touched?"}
@@ -35,11 +35,9 @@ flowchart TD
     B -- "yes" --> DB["diagnosing-bugs<br/>evidence before the fix"]
     B -- "no" --> TH{"Spec threshold?"}
     TH -- "ambiguous · architecture · asked" --> SP["Spec<br/>docs/specs/"]
-    SP -- "spans sessions" --> PL["Plan<br/>docs/plans/"]
     TH -- "clear task" --> I["Implement in scope<br/>git status first"]
     DB --> I
-    SP -- "one session" --> I
-    PL --> I
+    SP --> I
     I --> UI{"UI change?"}
     UI -- "yes" --> IM["kyant-ui-rules + screenshot<br/>user approves by eye"]
     UI -- "no" --> RC["/code-review"]
@@ -57,7 +55,7 @@ flowchart TD
 <h1 align="center">agents-skills</h1>
 
 <p align="center">
-  <strong>Kyant</strong> toolkit — custom agents, skills, rules &amp; vibe-coding presets for
+  <strong>Kyant</strong> toolkit — custom agents, skills, rules &amp; templates for
   <a href="https://claude.com/claude-code">Claude Code</a> and
   <a href="https://github.com/openai/codex">Codex</a>, built from daily livestream use.
 </p>
@@ -75,7 +73,7 @@ flowchart TD
   <a href="#usage">CLI install</a> ·
   <a href="#agents">Agents</a> ·
   <a href="#skills">Skills</a> ·
-  <a href="#claudemd-presets-vibe-coding">Presets</a>
+  <a href="#claudemd-template">Template</a>
 </p>
 
 ---
@@ -92,7 +90,6 @@ Common one-liners:
 
 ```bash
 npx github:mxrsv/agents-skills install --all
-npx github:mxrsv/agents-skills install --preset kyant-vibe
 npx github:mxrsv/agents-skills install --skill brainstorm --agent planner
 npx github:mxrsv/agents-skills list
 ```
@@ -110,7 +107,7 @@ npx github:mxrsv/agents-skills install
 
 Interactive flow:
 
-1. Choose what to install — everything, skills/agents/rules, a **CLAUDE.md preset**, or pick items (`1 3 5`, `1-4`, or `a`)
+1. Choose what to install — everything, skills/agents/rules, or pick items (`1 3 5`, `1-4`, or `a`)
 2. Platform — **Claude Code**, **Codex**, or **both**
 3. Target — global (`~/.claude` / `~/.codex`) or local (`./.claude` / `./.codex`)
 4. Skip or overwrite existing files
@@ -125,8 +122,7 @@ Interactive flow:
    3) All agents
    4) All commands
    5) All rules
-   6) CLAUDE.md preset…
-   7) Pick specific skills…
+   6) Pick specific skills…
    …
 
 ════════════════════════════════════════
@@ -151,9 +147,7 @@ npx github:mxrsv/agents-skills install --skill brainstorm --agent planner
 npx github:mxrsv/agents-skills install --local --all
 npx github:mxrsv/agents-skills install --codex --skills --commands
 npx github:mxrsv/agents-skills install --both --skill brainstorm
-npx github:mxrsv/agents-skills install --preset kyant-vibe
 npx github:mxrsv/agents-skills list
-npx github:mxrsv/agents-skills list presets
 ```
 
 Clone once (no `npx` re-fetch):
@@ -184,7 +178,6 @@ Claude Code discovers agents (`Agent` tool) and skills (`Skill` tool) from each 
 | [`skills/`](skills/)       | Skills — source of truth; symlinked into `~/.agents/skills` for Codex / Cursor |
 | [`rules/`](rules/)         | Always-loaded + path-scoped rules                       |
 | [`templates/`](templates/) | `AGENTS.md` / `CLAUDE.md` starters + project structures |
-| [`presets/`](presets/)     | Named `CLAUDE.md` presets (live vibe-coding)            |
 | [`hooks/`](hooks/)         | File-guard (junk names, oversized files)                |
 | [`assets/`](assets/)       | README media                                            |
 
@@ -222,12 +215,11 @@ The two reviewers load these through `skills:` or the Skill tool; they are not u
 
 ### Discovery & planning
 
-Under the [documentation rules](rules/core/docs.md), the conversation supplies goals and approvals. Specs in `docs/specs/YYYY-MM-DD-<slug>.md` own requirements and acceptance criteria; the [planning skill](skills/planning/SKILL.md) keeps technical approach, tasks, verification and handoff in `docs/plans/YYYY-MM-DD-<slug>.md`, linking to the spec instead of copying requirements. No issue key or external tracker is required. Specs and plans whose full scope is accepted remain as historical records; durable knowledge belongs in living docs. Small, clear tasks require neither a spec nor a plan.
+Under the [documentation rules](rules/core/docs.md), the conversation supplies goals and approvals. Specs in `docs/specs/YYYY-MM-DD-<slug>.md` own requirements, acceptance criteria, owner decisions and a `## Status` for handoff; there are no plan files, and the approach lives in plan mode or the chat. No issue key or external tracker is required. Specs whose full scope is accepted remain as historical records; durable knowledge belongs in living docs. Small, clear tasks do not need a spec.
 
 | Skill                                                                               | Description                                                  |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | [`brainstorm`](skills/brainstorm/SKILL.md)                                          | Before building — clarify, compare approaches, lock the spec |
-| [`planning`](skills/planning/SKILL.md) | Execution plan once scope is clear                           |
 | [`codebase-onboarding`](skills/codebase-onboarding/SKILL.md)                        | Fast architecture map for unfamiliar repos                   |
 | [`research`](skills/research/SKILL.md) | Background agent checks primary sources, writes cited findings to a Markdown file |
 | [`interview-me`](skills/interview-me/SKILL.md)                                      | One-question-at-a-time interview to extract real intent      |
@@ -302,21 +294,13 @@ Installed under `~/.agents/skills` and symlinked into Claude Code / Codex. The C
 | [`interview-me`](skills/interview-me/SKILL.md)                   | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, © 2025 Addy Osmani) |
 | [`kyant-intent`](skills/kyant-intent/SKILL.md)                   | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, © 2025 Addy Osmani) |
 
-## CLAUDE.md presets (vibe coding)
+## CLAUDE.md template
 
-**Kyant** livestream preset + a neutral template you can fork.
-
-| Path                                                           | What it is                                                                                |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| [`templates/CLAUDE.template.md`](templates/CLAUDE.template.md) | Neutral global `CLAUDE.md` — fill `{{placeholders}}`                                      |
-| [`presets/kyant-vibe/`](presets/kyant-vibe/)                   | **Kyant** vibe-coding preset (Vietnamese tone, short answers, frontend gates, hard rules) |
+[`templates/CLAUDE.template.md`](templates/CLAUDE.template.md) — neutral global `CLAUDE.md`; fill in the `{{placeholders}}`.
 
 ```bash
-npx github:mxrsv/agents-skills install --preset kyant-vibe
-cp templates/CLAUDE.template.md ~/.claude/CLAUDE.md   # or start from template
+cp templates/CLAUDE.template.md ~/.claude/CLAUDE.md
 ```
-
-Presets write `CLAUDE.md` at the install target. Pair with [`rules/`](rules/) so hard-rule links resolve. Fork the preset — language and emoji policy are taste, not law.
 
 ## Rules & templates
 
