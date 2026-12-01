@@ -12,10 +12,10 @@ say() { echo "$1"; bad=1; }
 [ -f "$S" ] || { echo "❌ thiếu $S"; exit 1; }
 jq -e . "$S" >/dev/null 2>&1 || { echo "❌ $S không phải JSON hợp lệ"; exit 1; }
 
-# Keep the global plansDirectory override unset. The planning skill owns canonical
-# dated repo task plans; native planning scratch files are not that artifact.
+# Keep the global plansDirectory override unset: plan files were dropped 2026-11-28,
+# so a global plans directory would bring them back.
 [ -z "$(jq -r '.plansDirectory // empty' "$S")" ] \
-  || say "❌ plansDirectory còn đặt ($(jq -r '.plansDirectory' "$S")) — remove the global override; canonical repo plans are managed by the planning skill"
+  || say "❌ plansDirectory còn đặt ($(jq -r '.plansDirectory' "$S")) — remove the global override; there are no plan files (specs in docs/specs/)"
 
 for k in $(jq -r '.skillOverrides | keys[]' "$R"); do
   want=$(jq -r --arg k "$k" '.skillOverrides[$k]' "$R")

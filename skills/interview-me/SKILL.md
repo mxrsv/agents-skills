@@ -228,4 +228,4 @@ After applying interview-me:
 - [ ] The user confirmed the restate with an explicit yes (not "whatever you think," not "sounds good," not silence)
 - [ ] At the stop point, the agent could predict reactions to the next three questions it would ask
 - [ ] After the yes: continued only if it carried a go-ahead; otherwise delivered the intent, offered the next step and stopped the turn
-- [ ] Any handoff to a downstream skill (`brainstorm`, `planning`) was framed in terms of the confirmed intent, not the original underspecified ask
+- [ ] Any handoff to a downstream skill (`brainstorm`) or a spec was framed in terms of the confirmed intent, not the original underspecified ask

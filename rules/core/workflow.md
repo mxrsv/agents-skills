@@ -19,6 +19,7 @@
 - A check still failing after three fix rounds → stop and report what was tried and the remaining failure; do not keep guessing.
 - Flaky test → find the cause; never skip it, add sleeps or retry until it passes. No cause found → keep the test, report the check as blocked, and delete it only on the owner's yes, recording why.
 - Run the cheap checks (typecheck, lint, unit tests, build) before the slow ones (E2E, driving the app), and all of them before a commit or PR.
+- A long check (full gate, E2E, build) runs against a tree that does not change: no edits to the files it covers until it ends. Another session writing to the same checkout → say so and run the check on a clean copy.
 - A task never edits the checks that judge it (the `verify` skill, E2E specs, the tests it must pass) to make them pass; a check that is wrong is fixed in its own change, named to the owner.
 - Each commit message ends with a `Verified:` trailer naming what ran (`Verified: e2e checkout + screenshot`, `Verified: unit + typecheck`), or `Verified: none` with the reason.
 - Report "done / fixed / passing" only after the check ran, with its command and output pasted as evidence.
@@ -50,6 +51,7 @@
 - Local and reversible → act on the pick and name it in one line. Outward-facing or costly (deploy, publish, delete, push), or candidates that differ materially → wait for the choice.
 - When putting options to the owner, mark each one reversible or hard to reverse and say in one clause what undoing it costs, so the owner sees which choice needs thought and which can be picked fast.
 - Before recommending on strategy, product or UX (advice, not code), name the 2–3 assumptions about audience, resources and constraints that would most change the answer; ask the owner about the ones the conversation and repo cannot settle, then give one pick and say what would reverse it.
+- Before telling the owner that a step, setting, tool or credential works, or planning around a price tier, connector command or login, confirm it from the machine or repo (read the setting, list the tool, check the credential); what cannot be confirmed is named as unconfirmed, not asserted.
 - Before saying something does not exist (a feature, project, file), search every repo on the machine that could hold it (`find ~ -maxdepth 4 -name .git`), not only the current checkout, and say where you looked.
 - Owner decisions survive every handoff (spec, build prompt, acceptance): follow skill `decision-traceability`.
 - Risky features pass skill `build-review` and flow-changing mocks pass `mock-review` before the owner looks; triggers in skill `decision-traceability`.
