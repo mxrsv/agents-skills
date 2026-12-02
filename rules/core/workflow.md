@@ -24,7 +24,7 @@
 
 ## Safety
 
-- Hard-to-reverse actions (delete, DB reset, deploy, migrate, material data-loss, security or ops risk): check the evidence supports that specific action, make it reversible first where cheap (backup, Trash instead of `rm`, branch), present the approach and recovery plan, and get approval before acting.
+- Hard-to-reverse actions (delete, DB reset, deploy, migrate, material data-loss, security or ops risk): check the evidence supports that specific action, make it reversible first where cheap (backup, Trash instead of `rm`, branch), and state the recovery plan. An owner command naming the action and target is the approval (`rules/core/owner-intent.md`); otherwise present the approach and get approval before acting.
 - Before the first edit, check the working directory is the repo the task is about, and run `git status --porcelain`. Work on the current checkout and branch, leave changes outside the task untouched, and do not create a worktree just because the checkout is dirty.
 - Before killing or restarting an app or process, name it and check no other session or pane depends on it.
 
@@ -32,6 +32,6 @@
 
 - Resume from the spec (requirements, decisions, `## Status`), then inspect the checkout, branch and PR before editing. At handoff, update `## Status`: done, remaining, branch/PR, checks run, blockers.
 - A request drifts from the session goal (desktop: title via `get_session("self")`; else the first prompt) → state the old goal done / left in one line, then rename or offer a new session. Why: drift leaves the first goal unfinished. Doc only.
-- A merge is not acceptance: mark a task complete only when acceptance criteria and approvals are met. Merge, deploy and release need the user's authorization.
+- A merge is not acceptance: mark a task complete only when acceptance criteria and approvals are met. Merge, deploy and release need an owner command (`rules/core/owner-intent.md`).
 - A reference that fits more than one thing ("yesterday's video", "the landing page"): list the candidates with a recommended pick. Act on it if local and reversible; wait if outward-facing or costly (pushing a side branch is not; see `github-pr.md`).
 - Before saying a step, setting, tool or credential works, confirm it from the machine or repo; before saying something does not exist, search every repo that could hold it (`find ~ -maxdepth 4 -name .git`). Name what could not be confirmed.

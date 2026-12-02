@@ -58,7 +58,7 @@ paths:
 
 ## Approval and completion
 
-- Ask for approval only when requirements are unclear in a way that leads to materially different, hard-to-reverse outcomes, or before an irreversible or outward-facing action; otherwise pick the recommended option, state it and continue.
+- Inside a commanded task, ask only when requirements are unclear in a way that leads to materially different, hard-to-reverse outcomes; otherwise pick the recommended option, state it and continue. A message with no command gets a proposal and a stop, and outward actions need a command (`rules/core/owner-intent.md`).
 - Decisions already made in the conversation count; do not ask for duplicate approval because they were written into a spec.
 - When the approach is hard to undo, present it before implementation unless it is already approved. Routine in-scope implementation choices stay the agent's call.
 - A change in public behavior (API, CLI, UI flow) updates the existing `README.md` and `CHANGELOG.md` where relevant.
