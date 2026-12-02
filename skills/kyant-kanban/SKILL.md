@@ -21,7 +21,7 @@ tell the owner, do not work around it.
 Only when the owner asks to track something. They often build straight away without a note: never write one unprompted.
 
 1. Self-contained source (an issue with acceptance criteria)? Read the whole body and set `intent: ready`.
-   Otherwise run `/kyant-intent` and wait for an explicit yes; then `intent: confirmed`.
+   Otherwise clarify per `rules/core/workflow.md` (Clarify before building) and wait for the owner to confirm the restate; then `intent: confirmed`.
 2. Pick `repo` by where the code changes. Two repos → one Task per repo plus a `Project` (X1).
 3. Copy the shape of `task.md` into `<kebab-slug>.md` at the vault root (`issue-<n>-<slug>.md` when it mirrors an issue). `Issue: <url>` goes right under the H1.
 4. Default `status: Later`. Say which status you chose in the reply.
@@ -29,7 +29,7 @@ Only when the owner asks to track something. They often build straight away with
 ## Start
 
 1. Find the note (`grep -l` the issue number or title in the vault) and read it. That is the brief: no paste needed.
-2. `intent: pending` → `/kyant-intent` first.
+2. `intent: pending` → clarify per `rules/core/workflow.md` (Clarify before building) first.
 3. Check the code and `git log` for whether the work is already done. If yes, go to Close with the evidence; do not start.
 4. Work in the repo named by `repo`, from a session in that repo (X1). `workspace` tasks work from the workspace session.
 5. Leave `status` alone unless the owner moves it.

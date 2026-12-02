@@ -28,7 +28,7 @@ replacement for the owner's decisions, it feeds them.
 
 ## Step 1 — List the elements
 
-Name every element the surface must show, from the spec, ledger or product truth (`PRODUCT.md`), not from
+Name every element the surface must show, from the spec, its `## Decisions` or product truth (`PRODUCT.md`), not from
 the old screen. Keep composite things split: "CPU" and "CPU per core" are two elements if they answer
 different questions.
 
@@ -87,9 +87,9 @@ storytelling (redesign in `kyant-ui-rules`). A direction that only rearranges th
 
 ## Step 6 — Hand it on
 
-- **To the owner:** put the open choices into a grilling round (one question per real choice, with a
+- **To the owner:** put the open choices into a clarify round per `rules/core/workflow.md` (one question per real choice, with a
   recommendation): kind-level choices ("Overview has no charts?"), per-element forms worth a decision, the
-  organising idea. Record answers in the ledger.
+  organising idea. Record answers in the spec's `## Decisions`.
 - **To mock subagents:** paste the element sheet and the chosen forms into every brief, verbatim. Do not
   write "each with a sparkline" or any other uniform instruction; give each element its own form. Tell the
   agent to keep the sheet's lead figures and to flag any element where the form fights the layout rather
@@ -98,4 +98,4 @@ storytelling (redesign in `kyant-ui-rules`). A direction that only rearranges th
 ## Output
 
 The element sheet (step 2 table plus a **Form** column from step 3), the template-check note, and the list
-of organising ideas. Keep it in the chat or in the spec folder next to the ledger, not in a separate report.
+of organising ideas. Keep it in the chat or in the spec folder next to the spec, not in a separate report.

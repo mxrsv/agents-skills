@@ -5,7 +5,7 @@ description: Keep every decision the owner settled alive from the conversation t
 
 # Decision traceability
 
-A decision the owner settled (in an intent interview, a grilling round or chat) must survive every handoff:
+A decision the owner settled (in a clarify round, an interview or chat) must survive every handoff:
 decision → spec → build prompt → acceptance.
 
 ## Before committing the spec

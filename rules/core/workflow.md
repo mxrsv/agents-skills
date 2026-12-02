@@ -2,13 +2,30 @@
 
 ## When to write a spec
 
-- Brainstorm or write a spec only when one of these holds:
+- Write a spec only when one of these holds:
   - the request has several readings that lead to materially different, hard-to-reverse outcomes (otherwise pick the likeliest and state it);
   - it changes the architecture, the data model or an existing public contract (API, CLI), or changes or removes an existing UI flow (adding a new flow does not count);
   - the work spans several sessions;
   - the user explicitly asks.
 - No plan files. The approach lives in plan mode or the chat; present it before editing when it is hard to undo.
 - On a bug, use skill `diagnosing-bugs` before fixing (not `systematic-debugging`), and scale the investigation to the bug.
+
+## Clarify before building
+
+The one pre-build step; it replaces the old intent, interview, grill and brainstorm skills (owner decision 2026-12-03). Why: the owner's time is the scarce resource, and owner and agent must understand each other before code exists.
+
+- Look facts up first: read the repo, specs and settled decisions, with a sub-agent when large. Never ask the owner what code or docs answer.
+- Clear task: say in one line the outcome and the pass/fail check, then act within the owner's command.
+- Ask only while a choice that changes the result stays open and only the owner can settle it (scope, an exclusion, taste, priority, money, a hard-to-undo option). Hitting the spec threshold alone is not a reason to ask. A cheap, reversible choice is settled by the agent and listed under `Tự chốt`; scope, an exclusion or a new rule never is.
+- One round by default, two at most: up to 3 independent questions in one `AskUserQuestion` call (no dialog: one numbered batch where `ok` takes every ➡️). Recommendation first; each option says what changes for the user or the product in plain words, with any term explained inline. A question that depends on another open one waits for the next round.
+- Beside the questions, restate in 3–4 plain lines: outcome, for whom, done = which check, what is not done. A root that is itself a guess is asked alone first; correcting it voids the answers that depended on it.
+- The owner asks "là sao", leaves a question blank or writes an unclear Other → explain more simply; nothing downstream of it proceeds. A buzzword answer ("scalable", "clean") → ask "if you didn't have to justify it, what would you want?".
+- Still blocked after two rounds → name the blocker and stop. Unattended run → record the blocker and stop only the dependent part.
+- A new idea rather than a task → first challenge the assumption that decides its value for the user: where it is ordinary, who already does it, one stronger direction, research when it helps; ask one question first if missing context would change the verdict. Then clarify as above.
+- "phỏng vấn tôi" / "interview me" → rounds of multiple-choice questions until a spec can be written, with no round cap; "grill" on an existing decision → stress-test it the same way. Only on the owner's request.
+- How something looks or where it sits is decided on a mock with switches (`rules/frontend.md`), not in text.
+- Answers go into the spec's `## Decisions` (quoted), `Tự chốt` into `## Inferred, not decided`; small work keeps them in chat. No separate ledger file.
+- Confirming the intent is not a go: build only when the owner's command already covers it (`rules/core/owner-intent.md`); otherwise stop after the restate or the spec.
 
 ## Done check
 
