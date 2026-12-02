@@ -7,6 +7,8 @@ description: The owner's marketing standard for every product, plus a router for
 
 For anything that plans or makes public marketing of the owner's products, read `references/house-method.md` first: it sets the order and the limits, and overrides a sub-skill where they differ.
 
+Ideas agents spotted during coding wait in `~/.claude/marketing/moments.md` (newest first); `references/moments.md` says how they get there. Check it when the owner asks what to market next.
+
 Each bundle is a sparse clone in `.vendor/<prefix>/` next to this file; its sub-skills live in `.vendor/<prefix>/skills/<name>/SKILL.md`. Claude Code only discovers top-level skill folders and Codex skips hidden ones, so only this router costs context; keep the leading dot.
 
 A sub-skill's ID is `<prefix>/<name>` (e.g. `coreyhaines31/copywriting`), so bundles that ship the same name never collide.
