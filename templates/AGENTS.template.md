@@ -4,6 +4,17 @@
 
 {{One-liner: what the project does}}. Stack: {{Next.js 15 / Node 22 / Tauri 2 / ...}}.
 
+## Map
+
+{{≤15 bullets, links only, verified against the repo. Only what an agent cannot find quickly or would get wrong:}}
+
+- {{Task → doc to read first, e.g. "Change a screen → [docs/DESIGN-LANGUAGE.md](docs/DESIGN-LANGUAGE.md)"}}
+- {{Which repo owns what, when sibling repos exist}}
+- {{Main code areas, 3–5 directories}}
+- {{Done check: the build/test/verify command}}
+- {{Traps → [docs/internals/traps.md](docs/internals/traps.md)}}
+- {{Active specs and their `## Status` → [docs/specs/](docs/specs/)}}
+
 ## Common commands
 
 | Command              | Purpose                    |
