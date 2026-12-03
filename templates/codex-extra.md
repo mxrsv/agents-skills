@@ -1,5 +1,5 @@
 <codex_sync>
-- `~/.codex/AGENTS.md` is generated from CLAUDE.md + the active output style + rules + this file; after editing the sources, run `~/.claude/scripts/render-agent-rules.sh` to sync. Reminder when the gap is ≥ 3 days: Cursor Automation (see the draft in the wiki vault).
+- `~/.codex/AGENTS.md` is generated from CLAUDE.md + the active output style + rules + this file; after editing the sources, run `~/.claude/scripts/render-agent-rules.sh` to sync.
 - Primary skills: source is `~/.claude/skills/<x>` (git), `~/.agents/skills/<x>` is a symlink to it — Codex reads `~/.agents/skills` natively, invoked as `$name`. After adding / renaming a skill, run `~/.claude/scripts/sync-agents-skills.sh`; `--check` to detect drift.
 </codex_sync>
 
