@@ -293,18 +293,9 @@ Installed under `~/.agents/skills` and symlinked into Claude Code / Codex. The C
 | [`interview-me`](skills/interview-me/SKILL.md)                   | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, © 2025 Addy Osmani) |
 | [`kyant-intent`](skills/kyant-intent/SKILL.md)                   | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, © 2025 Addy Osmani) |
 
-## CLAUDE.md template
-
-[`templates/CLAUDE.template.md`](templates/CLAUDE.template.md) — neutral global `CLAUDE.md`; fill in the `{{placeholders}}`.
-
-```bash
-cp templates/CLAUDE.template.md ~/.claude/CLAUDE.md
-```
-
 ## Rules & templates
 
 | Path                                                               | What                                                                                     |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | [`rules/core/`](rules/core/)                                       | Workflow (always loaded) and docs rules (path-scoped) |
-| [`templates/CLAUDE.template.md`](templates/CLAUDE.template.md)     | Neutral `CLAUDE.md` starter                                                              |
 | [`hooks/file-guard.sh`](hooks/file-guard.sh)                       | Blocks junk filenames; warns on oversized / misplaced files                              |

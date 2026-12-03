@@ -299,19 +299,10 @@ Cài dưới `~/.agents/skills` rồi symlink vào Claude Code / Codex. CLI mặ
 | [`skill-comply`](skills/skill-comply/SKILL.md)                   | [affaan-m/ECC](https://github.com/affaan-m/ECC) (MIT), bỏ tests/fixtures                        |
 | [`github-actions-efficiency`](skills/github-actions-efficiency/SKILL.md) | [github/awesome-copilot](https://github.com/github/awesome-copilot) (MIT), thêm đo script + skip gates                    |
 
-## CLAUDE.md template
-
-[`templates/CLAUDE.template.md`](templates/CLAUDE.template.md) — `CLAUDE.md` global trung lập, điền `{{placeholders}}`.
-
-```bash
-cp templates/CLAUDE.template.md ~/.claude/CLAUDE.md
-```
-
 ## Rules & templates
 
 | Path                                                               | Nội dung                                                                       |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
 | [`rules/core/`](rules/core/)                                       | Workflow (luôn nạp) và luật docs (path-scoped) |
-| [`templates/CLAUDE.template.md`](templates/CLAUDE.template.md)     | Starter `CLAUDE.md` trung lập                                                  |
 | [`templates/mock-shell.html`](templates/mock-shell.html)           | Khung chung cho mọi mock HTML có lựa chọn; kiểm bằng [`scripts/check-mock-shell.sh`](scripts/check-mock-shell.sh) |
 | [`hooks/file-guard.sh`](hooks/file-guard.sh)                       | Cảnh báo (PostToolUse) tên file junk, file quá lớn, sai chỗ; chế độ `block` chưa đăng ký |
