@@ -1,6 +1,6 @@
 ---
 name: read-only-reviewer
-description: "Review work it did not do and report findings without changing anything. Dispatched by the skills mock-review, build-review and simplify-review with a brief; use directly when the owner wants a fresh, read-only second look at a mock, a built feature or a codebase."
+description: "Review work it did not do and report findings without changing anything. Dispatched by the skills mock-review and build-review with a brief; use directly when the owner wants a fresh, read-only second look at a mock, a built feature or a codebase."
 tools:
   - Read
   - Grep

@@ -4,7 +4,7 @@ These servers are off to save context. A missing tool is not a reason to improvi
 
 - A task needs a server whose tools are not loaded → ToolSearch with the server name first. Still nothing → stop, name the server and its turn-on step, ask. No scraping, `curl`, hand-written API calls, Computer Use or guessing.
 - Owner declines → say what is degraded, continue with the fallback. Turned on for a task → offer to turn it off after.
-- Computer Use only when the owner names it (see `CLAUDE.md`).
+- Computer Use only when the owner asks for it in the current task; never on your own to cross-check an MCP/API, read a UI or fill in for a missing tool. Its servers `computer-use` (enable in `/mcp`) and `rea`, `cua-computer-use`, `pencil`, `node_repl` (remove its `serverName` from `deniedMcpServers` in `~/.claude/settings.json`, then `/mcp` or restart; re-add it when done) stay off until the owner names them.
 
 ## Where the off switch lives (checked 2026-12-01)
 

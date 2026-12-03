@@ -1,6 +1,6 @@
 ---
 name: scout
-description: Study open-source repos to improve the current repo — scan them by specific questions, deep-dive the notable features, compare against the target repo and stop at a ranked plan for approval. Use when the user wants to learn from, benchmark against or borrow ideas from other projects. Not for onboarding into one unfamiliar repo (use codebase-onboarding) and not for implementing the result.
+description: Study open-source repos to improve the current repo — scan them by specific questions, deep-dive the notable features, compare against the target repo and stop at a ranked plan for approval. Use when the user wants to learn from, benchmark against or borrow ideas from other projects. Not for implementing the result.
 argument-hint: "research <questions> <repos...> | decide <digest path>"
 ---
 

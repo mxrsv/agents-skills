@@ -38,7 +38,7 @@ Details live in `{{~/.claude/rules/core/}}` (or your rules path).
 - Brainstorm or write a spec only when a workflow threshold is hit (ambiguous outcome, architecture/data-model/public-contract change, multi-session work, explicit request). No plan files.
 - Commits: conventional commits with a scope; one commit, one concern.
 - Specs and docs follow your docs rules.
-- A repo without `AGENTS.md` gets one generated from the AGENTS template, recording only deltas from the global baseline.
+- A repo without `AGENTS.md` → run `/init`, then rename the file it writes to `AGENTS.md`.
 
 ## Branching
 

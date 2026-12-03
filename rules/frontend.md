@@ -8,7 +8,7 @@ paths:
 
 The owner's UI rulebook for every UI surface: web app, dashboard, landing, desktop native, HTML mock. Every rule comes from the owner; the source and the owner's own words live in `~/.claude/docs/specs/2026-11-19-frontend-rules-rewrite.md` (section "Rule provenance"). A repo's `AGENTS.md` / `DESIGN.md` win where they say otherwise; a product's own colours, fonts and background live in its `DESIGN.md`.
 
-Read this before drawing a new mock or file. Check each surface against the section it touches; before inviting the owner, walk section 9. Review of a finished mock or build: skill `kyant-ui-rules`. Decisions that must survive handoffs: skill `decision-traceability`.
+Read this before drawing a new mock or file. Check each surface against the section it touches; before inviting the owner, walk section 9. Review of a finished mock or build: skill `kyant-ui-rules`.
 
 ## 1. Direction
 
@@ -84,7 +84,7 @@ Read this before drawing a new mock or file. Check each surface against the sect
 - **Compare the renders.** Same representative content and window size for every direction. Hide the bar (`H`) or open `?capture=1`, view each beside its reference (`R`), say what the eye hits first and second, and revise until that order serves the job.
 - **Cover or declare every page × state.** One or two screens → draw all states; one area → draw the states that change layout, shared blocks and the paths between screens; the whole app → one full page per layout kind plus the main state of the rest, with a page × state map. Every undrawn state or interaction goes in `notShown` with its intended behaviour; lines nobody decided go in "Inferred, not decided". Motion, hover, focus, keyboard and system dialogs may be declared instead of drawn.
 - **Verify before showing.** Run `~/.claude/scripts/check-mock-shell.sh <mock.html>` (it renders every axis combination), screenshot with `?capture=1` once `<html data-ready>` is set, try worst-case data at the compact size, and fix clipping, shifts and rulebook failures.
-- **One fresh review.** Run `mock-review` with the render, the taste brief and the reference: hierarchy, flow, real icons, shared blocks, computable figures, labelled illustrations; every settled decision traces to a spec line (skill `decision-traceability`).
+- **One fresh review.** Run `mock-review` with the render, the taste brief and the reference: hierarchy, flow, real icons, shared blocks, computable figures, labelled illustrations; every settled decision traces to a spec line.
 - **Whole-app mocks:** compare the owner's real window beside the mock, per page and look.
 - **One choice.** Open the recommended preset and name the visible trade-off. After the owner picks, remove the options not picked. Before a redesign spec, grill intent: which parts work for real, which only show.
 

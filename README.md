@@ -6,7 +6,7 @@ Luật được nạp thế nào trong một phiên:
 
 ```mermaid
 flowchart TD
-    S([Phiên Claude Code]) --> A["CLAUDE.md<br/>từ templates/<br/>cách làm việc · UI · Computer Use"]
+    S([Phiên Claude Code]) --> A["CLAUDE.md<br/>từ templates/<br/>phạm vi · phê duyệt · chỗ lưu"]
     S --> O["output-styles/<br/>giọng, độ dài, format trả lời"]
     S --> C["rules/core/<br/>workflow — luôn nạp"]
     S --> T{"Đang đụng file nào?"}
@@ -220,7 +220,6 @@ Theo [quy tắc tài liệu](rules/core/docs.md), bạn giao việc và chốt q
 | Skill                                                                            | Mô tả                                                          |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | [`brainstorm`](skills/brainstorm/SKILL.md)                                       | Trước khi build — làm rõ nhu cầu, so hướng làm, chốt spec      |
-| [`codebase-onboarding`](skills/codebase-onboarding/SKILL.md)                     | Bản đồ kiến trúc nhanh cho repo lạ                             |
 | [`research`](skills/research/SKILL.md) | Agent nền tra nguồn gốc (docs, source, spec), ghi kết quả có trích dẫn ra file Markdown |
 | [`interview-me`](skills/interview-me/SKILL.md)                                   | Phỏng vấn từng câu để moi ý định thật                          |
 | [`kyant-intent`](skills/kyant-intent/SKILL.md)                                   | Khung riêng của `interview-me`: Read → Ask → Dig → Stop → Lock |
@@ -313,8 +312,6 @@ cp templates/CLAUDE.template.md ~/.claude/CLAUDE.md
 | Path                                                               | Nội dung                                                                       |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
 | [`rules/core/`](rules/core/)                                       | Workflow (luôn nạp) và luật docs (path-scoped) |
-| [`templates/AGENTS.template.md`](templates/AGENTS.template.md)     | Skeleton delta rules theo project                                              |
 | [`templates/CLAUDE.template.md`](templates/CLAUDE.template.md)     | Starter `CLAUDE.md` trung lập                                                  |
-| [`templates/project-structure.md`](templates/project-structure.md) | Cây thư mục chuẩn                                                              |
 | [`templates/mock-shell.html`](templates/mock-shell.html)           | Khung chung cho mọi mock HTML có lựa chọn; kiểm bằng [`scripts/check-mock-shell.sh`](scripts/check-mock-shell.sh) |
 | [`hooks/file-guard.sh`](hooks/file-guard.sh)                       | Cảnh báo (PostToolUse) tên file junk, file quá lớn, sai chỗ; chế độ `block` chưa đăng ký |

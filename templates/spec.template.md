@@ -22,7 +22,7 @@ Started: {{YYYY-MM-DD}} · Owner: {{owner}} · Repos: {{repo → checkout path, 
 | --- | --- | --- | --- |
 | {{D1}} | {{"exact words or the chosen option"}} | {{what the build must do}} | {{AC number}} |
 
-{{Every decision the owner settled gets a row (skill `decision-traceability`). A decision with no row is a defect.}}
+{{Every decision the owner settled gets a row. A decision with no row is a defect.}}
 
 ## Inferred, not decided
 

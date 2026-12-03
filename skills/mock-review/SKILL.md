@@ -1,6 +1,6 @@
 ---
 name: mock-review
-description: Review an HTML mock before code, by an agent that did not draw it — does each element have a job, does the flow dead-end, are bad-data states covered, are the app's blocks reused, which lines did the owner approve. Use on "rà mock", "review mock", "mock này có gì thừa" or a second look at a mock; run unasked when a mock changes an existing task flow. Not for the built app (build-review), removal in shipped code (simplify-review) or the look (kyant-ui-rules).
+description: Review an HTML mock before code, by an agent that did not draw it — does each element have a job, does the flow dead-end, are bad-data states covered, are the app's blocks reused, which lines did the owner approve. Use on "rà mock", "review mock", "mock này có gì thừa" or a second look at a mock; run unasked when a mock changes an existing task flow. Not for the built app (build-review) or the look (kyant-ui-rules).
 argument-hint: "<mock.html> [model]"
 ---
 
@@ -19,7 +19,7 @@ seven lines.
 | Lean | always | What has no job, or repeats its neighbour? |
 | Bad data | always | Empty, loading, error, long text: drawn, or declared in `notShown` with the intended behaviour? |
 | Consistency | always | Which blocks, words and meanings does the app already have, and where does the mock invent a second one? |
-| Decisions | always | Which lines are the owner's quoted approvals, and which are inference (skill `decision-traceability`)? |
+| Decisions | always | Which lines are the owner's quoted approvals, and which are inference? |
 | Numbers | a figure is shown | Meaning, source and direction against the real samples; without samples, unverified ("a number shown is a number delivered" in `kyant-ui-rules`). |
 | Safety | an action changes or runs something | Targets, defaults, consent and recovery, against what the engine can do. |
 | Progress | long or live work | How progress, cancel and refresh rate show; what will need measuring. |

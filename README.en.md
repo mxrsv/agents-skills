@@ -6,7 +6,7 @@ How rules load in a session:
 
 ```mermaid
 flowchart TD
-    S([Claude Code session]) --> A["CLAUDE.md<br/>from templates/<br/>working method · UI · Computer Use"]
+    S([Claude Code session]) --> A["CLAUDE.md<br/>from templates/<br/>scope · approvals · where things go"]
     S --> O["output-styles/<br/>reply voice, length, format"]
     S --> C["rules/core/<br/>workflow — always loaded"]
     S --> T{"Which file is touched?"}
@@ -220,7 +220,6 @@ Under the [documentation rules](rules/core/docs.md), the conversation supplies g
 | Skill                                                                               | Description                                                  |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | [`brainstorm`](skills/brainstorm/SKILL.md)                                          | Before building — clarify, compare approaches, lock the spec |
-| [`codebase-onboarding`](skills/codebase-onboarding/SKILL.md)                        | Fast architecture map for unfamiliar repos                   |
 | [`research`](skills/research/SKILL.md) | Background agent checks primary sources, writes cited findings to a Markdown file |
 | [`interview-me`](skills/interview-me/SKILL.md)                                      | One-question-at-a-time interview to extract real intent      |
 | [`kyant-intent`](skills/kyant-intent/SKILL.md)                                      | `interview-me` in its own frame: Read→Ask→Dig→Stop→Lock      |
@@ -307,7 +306,5 @@ cp templates/CLAUDE.template.md ~/.claude/CLAUDE.md
 | Path                                                               | What                                                                                     |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | [`rules/core/`](rules/core/)                                       | Workflow (always loaded) and docs rules (path-scoped) |
-| [`templates/AGENTS.template.md`](templates/AGENTS.template.md)     | Per-project delta rules skeleton                                                         |
 | [`templates/CLAUDE.template.md`](templates/CLAUDE.template.md)     | Neutral `CLAUDE.md` starter                                                              |
-| [`templates/project-structure.md`](templates/project-structure.md) | Canonical directory trees                                                                |
 | [`hooks/file-guard.sh`](hooks/file-guard.sh)                       | Blocks junk filenames; warns on oversized / misplaced files                              |
