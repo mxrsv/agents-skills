@@ -1,7 +1,6 @@
 ---
 name: docs-drift
 description: Cross-check the living docs against the real code to find places where the docs describe behavior the code does not have. Default is a READ-ONLY scan that writes no file. With --apply, fix verified in-scope drift without a separate diff-approval round.
-disable-model-invocation: true
 ---
 
 # docs-drift — audit the docs against the code

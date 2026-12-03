@@ -31,6 +31,7 @@ The one pre-build step; it replaces the old intent, interview, grill and brainst
 
 - Before the first edit, state the pass/fail check that shows the task is done, plus the gates it triggers: skill `build-review` (risky features), `mock-review` (flow-changing mocks), and for UI the worst-case break-test and the owner-runtime screenshot in `rules/frontend.md`.
 - The check is a test, typecheck, build exit code, or a screenshot beside the mock. Work with no such check (UI direction, copy, marketing) uses a side-by-side against a named reference, then the owner's eye; with no reference yet, ask for one.
+- Docs follow code in the same commit: deleting, moving or renaming a file, or changing behavior, CLI output, data keys or release steps, updates the living docs that describe it (`rules/core/docs.md`). Fix the sentence, not just the link. The repo's `pre-push` hook (`~/.claude/scripts/pre-push-docs-anchors.sh`) blocks a push that adds dead doc links; never bypass it. Before a release, run skill `docs-drift` (read-only) and fix what it finds. Why: code-only commits left docs wrong for weeks (tiny-cli `5bfb2366`, tinysift-core `4ee0e71`).
 - The agent verifies its own work the way a user would (drive the app, call the endpoint, run the CLI; a repo `verify` skill says how). Never hand the owner a check the agent can run itself.
 - Verify in the background (headless browser, simulator without the live panel); a check that needs the owner's screen → say so and ask first.
 - Keep the tree stable while a long check runs; if covered files change, rerun.
