@@ -64,5 +64,4 @@ The index is [docs/README.md](docs/README.md) `current`.
 
 ## Language
 
-- Docs/comments: {{Tiếng Việt / English-only}}
-- Commit messages: {{English, conventional commits}}
+- Global default: English for every artifact (`~/.claude/rules/core/communication.md`). Record here only a doc or locale the owner explicitly approved in another language; otherwise delete this section.

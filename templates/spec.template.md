@@ -18,7 +18,7 @@ Started: {{YYYY-MM-DD}} · Owner: {{owner}} · Repos: {{repo → checkout path, 
 
 ## Decisions
 
-| ID | Owner's decision (quoted) | Requirement | Acceptance check |
+| ID | Owner's decision (confirmed, in English) | Requirement | Acceptance check |
 | --- | --- | --- | --- |
 | {{D1}} | {{"exact words or the chosen option"}} | {{what the build must do}} | {{AC number}} |
 

@@ -5,7 +5,7 @@
 
 ## Communication
 
-- Language: {{Tiếng Việt / English / …}}
+- Chat language: {{Tiếng Việt / English / …}} (replies only; artifacts stay English)
 - Tone: {{conversational / formal / terse}}
 - Prefer native everyday words over mixed-language filler when a clear equivalent exists.
 - Code identifiers and file paths in backticks.

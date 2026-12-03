@@ -34,7 +34,7 @@ paths:
 - Another directory → ask. Do not create `docs/review/`, `docs/superpowers/` or `.planning/`.
 - New specs start from `~/.claude/templates/spec.template.md`; delete sections that do not apply instead of leaving them empty.
 - Use `docs/specs/YYYY-MM-DD-<slug>.md`, dated when the spec starts; keep the path when resuming. Search `docs/specs/` and legacy `docs/plans/` first and update the owning record.
-- Specs use English body and headings, independent of the reply language.
+- Specs use English body and headings, independent of the reply language (`rules/core/communication.md`).
 - Reviews are returned in chat by default, or posted to a specific PR when requested; do not auto-create report files or post externally.
 - Record actionable review outcomes in the owning spec when revisions are authorized, without turning a read-only review into an edit. Evidence files stay in the scratchpad or a user-requested destination.
 - Cross-repo work uses one owning spec with explicit repo and checkout paths in `## Status`, unless the user asks for separate specs.

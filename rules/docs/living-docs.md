@@ -20,7 +20,7 @@ Loaded when touching `docs/**`, `AGENTS.md`, `README.md` or `CHANGELOG.md`. The 
 ## Before writing
 
 - Before creating a new doc, check whether a doc on the same topic already exists; update it instead of duplicating.
-- Living-doc language follows the repo's `AGENTS.md`; if not declared, follow existing docs. Specs, `## Status` included, are in English.
+- Docs are in English, specs and `## Status` included; another language only for a doc the owner explicitly names (`rules/core/communication.md`).
 
 ## Checklist when writing docs
 

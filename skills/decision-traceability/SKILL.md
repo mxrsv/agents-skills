@@ -10,7 +10,7 @@ decision → spec → build prompt → acceptance.
 
 ## Before committing the spec
 
-- The spec carries a traceability table (`## Decisions` in `~/.claude/templates/spec.template.md`): each row has the decision, quoted, then its requirement ID, then its acceptance check.
+- The spec carries a traceability table (`## Decisions` in `~/.claude/templates/spec.template.md`): each row has the decision the owner confirmed, restated as one clear English line (`rules/core/communication.md`), then its requirement ID, then its acceptance check.
 - A decision with no row is a defect.
 - Check every Out-of-scope line against the decisions. A line that narrows a decision needs the owner's explicit yes.
 

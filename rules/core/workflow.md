@@ -24,7 +24,7 @@ The one pre-build step; it replaces the old intent, interview, grill and brainst
 - A new idea rather than a task → first challenge the assumption that decides its value for the user: where it is ordinary, who already does it, one stronger direction, research when it helps; ask one question first if missing context would change the verdict. Then clarify as above.
 - "phỏng vấn tôi" / "interview me" → rounds of multiple-choice questions until a spec can be written, with no round cap; "grill" on an existing decision → stress-test it the same way. Only on the owner's request.
 - How something looks or where it sits is decided on a mock with switches (`rules/frontend.md`), not in text.
-- Answers go into the spec's `## Decisions` (quoted), `Tự chốt` into `## Inferred, not decided`; small work keeps them in chat. No separate ledger file.
+- Confirmed answers go into the spec's `## Decisions` as one clear English line each, the agent's restatement of the intent, not a quote (`rules/core/communication.md`); `Tự chốt` into `## Inferred, not decided`; small work keeps them in chat. No separate ledger file.
 - Confirming the intent is not a go: build only when the owner's command already covers it (`rules/core/owner-intent.md`); otherwise stop after the restate or the spec.
 
 ## Done check
