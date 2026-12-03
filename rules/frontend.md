@@ -55,6 +55,7 @@ Read this before drawing a new mock or file. Check each surface against the sect
 - **Active and primary are obvious; secondary stays quiet.** The active item and the primary action are found at a glance; cancel, secondary actions and inactive items never compete.
 - **Layout does not move.** Regions have fixed or bounded sizes. Changing data, a long or short name, a warning, a reorder or a smaller window never shifts or overflows the layout. Transient messages go in a toast.
 - **Every state exists.** Each async element or list has pending (on the control that started it), empty, error, hover and done.
+- **An empty screen has one next step.** When a pane has no data yet, its one primary action sits centered in that content pane (not the window), with one line saying what it creates. The same action also lives in its fixed home (toolbar or header) in every state; once data exists, the centered copy is gone and the pane shows content. Why: an empty screen has one thing to do, and a centered button over real data hides it. Doc only: nothing checks it.
 
 ## 7. Interaction
 
@@ -62,6 +63,7 @@ Read this before drawing a new mock or file. Check each surface against the sect
 - **Stay in context.** Clicking an item opens its detail in place (popover, sheet); it never jumps to another page, reorders the list or starts work on selection.
 - **Overlays close easily:** every modal and popover closes on outside click and Esc.
 - **Every write can be undone.** A change to the user's data offers Undo; a destructive write that cannot be undone gets a confirmation naming the target and the consequence.
+- **Drag is done fully or not at all.** Anything the user reorders or moves by drag gets: the item following the pointer with no lag, a visible drop line or gap, auto-scroll at the edges, Esc to cancel, Undo, and a non-drag path (a `Move to…` menu or shortcut). Why: a drag that lands in the wrong place breaks trust faster than no drag, and touch and keyboard users cannot drag. Doc only: nothing checks it.
 - **Every way in has a way out.** A state the user can enter (snooze, hide, archive, close, mute) can be left, shows that it is on, and lists what is in it. A one-way door is a bug; when intended, say so and confirm it as a destructive write.
 
 ## 8. Data and motion
