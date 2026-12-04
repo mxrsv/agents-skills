@@ -49,6 +49,6 @@ The one pre-build step; it replaces the old intent, interview, grill and brainst
 ## Handoff and references
 
 - Resume from the spec (requirements, decisions, `## Status`), then inspect the checkout, branch and PR before editing. At handoff, update `## Status`: done, remaining, branch/PR, checks run, blockers.
-- A merge is not acceptance: mark a task complete only when acceptance criteria and approvals are met. Merge, deploy and release follow continuous shipping: they run with no ask once the commanded task's check passes (`rules/core/owner-intent.md`).
+- A merge is not acceptance: mark a task complete only when acceptance criteria and approvals are met. Merge and deploy run with no ask once the commanded task's check passes; releases are batched and run on the owner's go after the agent suggests one (`rules/core/owner-intent.md`).
 - A reference that fits more than one thing ("yesterday's video", "the landing page"): list the candidates with a recommended pick. Act on it if local and reversible; wait if outward-facing or costly (pushing a side branch is not; see `github-pr.md`).
 - Before saying a step, setting, tool or credential works, confirm it from the machine or repo; before saying something does not exist, search every repo that could hold it (`find ~ -maxdepth 4 -name .git`). Name what could not be confirmed.
