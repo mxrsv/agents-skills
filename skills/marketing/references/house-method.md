@@ -48,6 +48,12 @@ marketing/
   out/                  render output, not committed
 ```
 
+The media library at kyant.dev `/admin/marketing` reads `captures/`, `exports/` and `out/` of every project listed in `kyant.dev/src/lib/marketing/sources.json` and keeps a copy in Cloudflare R2:
+- A new product with a `marketing/` folder: add it to `sources.json`.
+- Get rid of media with Drop or Remove on that page, never `rm`: Remove also deletes the R2 copy and leaves a record so the sync does not re-upload it.
+- Caption drafts in `posts.md` go in `>` blockquotes, one block per option; the page offers each block for copy.
+- Spec: `kyant.dev/docs/specs/2026-12-03-marketing-library.md`.
+
 The renderer is shared: `~/Documents/Development/Personal/video-kit` (private `mxrsv/video-kit`). Run it from `marketing/`: `node <video-kit>/make.mjs <slug>`. Never copy it into a product. The stage kit lives there too (`stage/`): a product adds only its adapter, its tours and its stage app's bundle id in `stage/record/filmable-apps.txt`. Read the playbook before step 1; if it is missing, write it with the owner. Example: TinySift's `tiny-cli`.
 
 ## Stuck?
