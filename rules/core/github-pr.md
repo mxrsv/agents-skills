@@ -2,6 +2,8 @@
 
 No CI on PRs (2026-11-30: owner decision); checks run locally and review is the built-in `/code-review`. Workflows a repo still keeps (deploy, release) follow `rules/github-actions.md`.
 
+- Exception: the public `mxrsv/tinysift` repo runs CI on every PR (`ci.yml`, required check `ci-gate`); public-repo Actions minutes are free, so the 2026-11-30 billing reason does not apply (owner, 2026-12-04).
+
 - Work on `<type>/<slug>` branches cut from the default branch (`feat/`, `fix/`, `docs/`, `chore/`, `ci/`).
 - Commit messages and PR titles use Conventional Commits (`type(scope): summary`, imperative, under 72 chars).
 - Push a side branch without asking, private or public repo (2026-12-01: owner decision, public added the same day). Push to main, force-push, open a PR and merge run on the owner's command with no second ask, never unasked (2026-12-02; `rules/core/owner-intent.md`). Personal internal repos listed in `CLAUDE.md` (## Approvals) push to `main` with no ask (2026-12-03).
