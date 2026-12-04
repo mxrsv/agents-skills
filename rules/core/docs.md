@@ -38,7 +38,7 @@ paths:
 - Reviews are returned in chat by default, or posted to a specific PR when requested; do not auto-create report files or post externally.
 - Record actionable review outcomes in the owning spec when revisions are authorized, without turning a read-only review into an edit. Evidence files stay in the scratchpad or a user-requested destination.
 - Cross-repo work uses one owning spec with explicit repo and checkout paths in `## Status`, unless the user asks for separate specs.
-- Owner eye approval goes in one final step, never between steps; the only earlier stops are picking a mock direction before code and a dev-switch cut-over (skill `kyant-ui-rules`).
+- The owner looks at UI after it ships (continuous shipping, `rules/core/owner-intent.md`); the only stop before code is picking a mock direction for a new surface or redesign.
 - End every new spec with a ready-to-paste `/goal` line built from its acceptance criteria.
 
 ## AGENTS.md and CLAUDE.md
