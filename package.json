@@ -13,7 +13,7 @@
     "rules/",
     "templates/",
     "assets/",
-    "README.md"
+    "README.en.md"
   ],
   "repository": {
     "type": "git",

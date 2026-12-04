@@ -47,11 +47,6 @@ flowchart TD
     C --> P(["push · merge · release<br/>after the user approves"])
 ```
 
-<p align="center">
-  <a href="README.md">Tiếng Việt</a> ·
-  <strong>English</strong>
-</p>
-
 <h1 align="center">agents-skills</h1>
 
 <p align="center">
