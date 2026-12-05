@@ -1,0 +1,25 @@
+# Traps already hit
+
+Each line: what went wrong, then what to do. From the TinySift visual-axis pass, 2026-12-05.
+
+- **Measuring a retired look.** Old snapshot scenes still rendered views the app no longer showed, so a whole
+  "old-look" analysis and mock were built on them. Confirm from the routing code (or the repo's live-scene list)
+  that the view is what the app shows before measuring; put this rule in every subagent brief, since subagents do
+  not read memory.
+- **Trusting a stale rule.** A memory note said "use `-v2` scenes" after the suffix was gone. Check a rule's names
+  against the code before following it.
+- **Proposing a colour against the rulebook.** A blue primary button was picked, then withdrawn because the rulebook
+  and `DESIGN.md` both say primary is neutral and colour's jobs are data, state and identity. Read both before
+  proposing a colour job.
+- **Moving one tone into another.** Shifting a bar tone away from the blue button would have hit Memory's violet.
+  Run `oklch.py` over every colour that can share the screen, not only the pair in question.
+- **Glyph side bearings.** Text edges read 1–3 px right of their box; treat edges within 3 px as one axis.
+- **Pixel edges on gradients, glass or anti-aliased charts** give noise. For HTML mocks read the DOM boxes; for
+  native renders measure on flat areas or read the values from code.
+- **Shell loops.** In zsh, `set -- $var` does not split; call the screenshot command once per URL through a function.
+- **Unreadable annotations.** Upscale 2× before drawing; labels in a dark pill, never over the numbers being judged;
+  axis lines translucent.
+- **Wrong totals from a filter.** Counting literals with `grep -h | grep -v Snapshot` filters lines, not files.
+  `scale-check.py --exclude` filters by path.
+- **Switch explosion.** Every switch multiplies the mock check's combinations; after the owner picks, delete the
+  options not picked.

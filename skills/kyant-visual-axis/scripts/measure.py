@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Measure axes on a screenshot: left-edge histogram and near-misses, edges on rows or columns,
+padding inside a box, approximate corner radius.
+
+Run: uv run --no-project --with pillow python -I measure.py IMAGE [mode] [options]
+
+Modes (default: --edges):
+  --edges            Scan every --step rows between --y0/--y1; take the first edge after --x0 on each
+                     row; print edge positions by frequency and flag near-misses (two edges more than
+                     --tol and at most --near px apart).
+  --rows Y,Y,...     Print every edge on each row between --x0 and --x1.
+  --cols X,X,...     Print every edge down each column between --y0 and --y1 (vertical rhythm).
+  --box X1,Y1,X2,Y2  Padding: the most common colour in the box is its fill; content is everything
+                     else (left/right read from the middle third of the rows, so corners never count).
+  --corner X,Y       Approximate radius of a top-left rounded corner; X,Y = the box's left edge x
+                     and top edge y (read them with --rows/--cols). Mirror the image for other corners.
+
+Options: --x0 --x1 --y0 --y1 (region), --step N (default 2), --thr N luminance jump that counts as
+an edge (default 40), --tol N edges this close are one axis (default 3), --near N (default 16),
+--min-count N rows an edge needs before it counts (default 3).
+"""
+import argparse
+import sys
+from collections import Counter
+
+from PIL import Image
+
+
+def lum(p):
+    return (p[0] * 299 + p[1] * 587 + p[2] * 114) // 1000
+
+
+def ints(s):
+    return [int(float(v)) for v in s.split(",") if v.strip()]
+
+
+def row_edges(im, y, x0, x1, thr):
+    out, prev = [], None
+    for x in range(x0, x1):
+        v = lum(im.getpixel((x, y)))
+        if prev is not None and abs(v - prev) >= thr:
+            out.append(x)
+        prev = v
+    return out
+
+
+def col_edges(im, x, y0, y1, thr):
+    out, prev = [], None
+    for y in range(y0, y1):
+        v = lum(im.getpixel((x, y)))
+        if prev is not None and abs(v - prev) >= thr:
+            out.append(y)
+        prev = v
+    return out
+
+
+def merge(edges, tol):
+    """Collapse runs of edges within tol px into their first position."""
+    out = []
+    for e in edges:
+        if not out or e - out[-1] > tol:
+            out.append(e)
+    return out
+
+
+def cluster(counter, tol):
+    """Group nearby positions; each group is (position with most hits, total hits)."""
+    groups = []
+    for pos in sorted(counter):
+        if groups and pos - groups[-1][-1] <= tol:
+            groups[-1].append(pos)
+        else:
+            groups.append([pos])
+    return [(max(g, key=lambda p: counter[p]), sum(counter[p] for p in g)) for g in groups]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("image")
+    m = ap.add_mutually_exclusive_group()
+    m.add_argument("--edges", action="store_true")
+    m.add_argument("--rows")
+    m.add_argument("--cols")
+    m.add_argument("--box")
+    m.add_argument("--corner")
+    for k in ("x0", "x1", "y0", "y1"):
+        ap.add_argument("--" + k, type=int)
+    ap.add_argument("--step", type=int, default=2)
+    ap.add_argument("--thr", type=int, default=40)
+    ap.add_argument("--tol", type=int, default=3)
+    ap.add_argument("--near", type=int, default=16)
+    ap.add_argument("--min-count", type=int, default=3)
+    a = ap.parse_args()
+
+    im = Image.open(a.image).convert("RGB")
+    W, H = im.size
+    x0, x1 = a.x0 or 0, a.x1 or W
+    y0, y1 = a.y0 or 0, a.y1 or H
+    print(f"{a.image}: {W}x{H}, region x {x0}-{x1}, y {y0}-{y1}")
+
+    if a.rows:
+        for y in ints(a.rows):
+            print(f"row y={y}: {merge(row_edges(im, y, x0, x1, a.thr), a.tol)}")
+        return
+    if a.cols:
+        for x in ints(a.cols):
+            e = merge(col_edges(im, x, y0, y1, a.thr), a.tol)
+            gaps = [b - c for c, b in zip(e, e[1:])]
+            print(f"col x={x}: edges {e}\n  gaps {gaps}")
+        return
+    if a.box:
+        bx1, by1, bx2, by2 = ints(a.box)
+        h, w = by2 - by1, bx2 - bx1
+        px = [im.getpixel((x, y)) for y in range(by1, by2) for x in range(bx1, bx2)]
+        fill = Counter(px).most_common(1)[0][0]
+        ink = lambda x, y: abs(lum(im.getpixel((x, y))) - lum(fill)) >= a.thr // 2
+        # Left/right from the middle third of the rows, so rounded corners never count as content;
+        # top/bottom from the columns between the content's left and right. A line that is ink almost
+        # end to end is the box's own border, not content, and is skipped; the 3 px next to each edge are
+        # skipped too (anti-aliasing).
+        band = range(by1 + h // 3, by2 - h // 3)
+        cols = [x for x in range(bx1 + 3, bx2 - 3) if 0 < sum(ink(x, y) for y in band) < 0.9 * len(band)]
+        if not cols:
+            sys.exit("box: no content in the middle third; lower --thr or check the box")
+        cx1, cx2 = min(cols), max(cols)
+        span = range(cx1, cx2 + 1)
+        rows = [y for y in range(by1 + 3, by2 - 3) if 0 < sum(ink(x, y) for x in span) < 0.9 * len(span)]
+        cy1, cy2 = min(rows), max(rows)
+        print(f"fill #{fill[0]:02x}{fill[1]:02x}{fill[2]:02x}; content {cx1},{cy1}-{cx2},{cy2}")
+        print(f"padding left {cx1 - bx1}, top {cy1 - by1}, right {bx2 - 1 - cx2}, bottom {by2 - 1 - cy2}")
+        return
+    if a.corner:
+        cx, cy = ints(a.corner)
+        # Walk the diagonal from the point where the straight edges would meet. For radius r the
+        # curve crosses the diagonal at t = r * (1 - 1/sqrt(2)); find t at half the bg->fill step.
+        v = [lum(im.getpixel((cx + i, cy + i))) for i in range(min(120, W - cx, H - cy))]
+        bg = v[0]
+        for i in range(len(v) - 3):
+            if abs(v[i] - bg) >= a.thr // 2 and max(v[i:i + 3]) - min(v[i:i + 3]) <= 6:
+                half = bg + (v[i + 2] - bg) / 2
+                j = next(k for k in range(1, i + 3) if (v[k] - half) * (v[0] - half) <= 0)
+                t = j - 1 + (half - v[j - 1]) / ((v[j] - v[j - 1]) or 1)
+                print(f"approx radius {t / (1 - 2 ** -0.5):.1f} px (diagonal crossing at {t:.2f} px; "
+                      f"give the exact edge x and y from --rows/--cols)")
+                return
+        sys.exit("corner: no fill found along the diagonal; check the point and --thr")
+
+    # Default: edge histogram.
+    hits = Counter()
+    for y in range(y0, y1, a.step):
+        e = row_edges(im, y, x0, x1, a.thr)
+        if e:
+            hits[e[0]] += 1
+    groups = [(p, n) for p, n in cluster(hits, a.tol) if n >= a.min_count]
+    print("left edges (position: rows):")
+    for p, n in groups:
+        print(f"  x={p}: {n}")
+    near = [(p, q) for (p, _), (q, _) in zip(groups, groups[1:]) if a.tol < q - p <= a.near]
+    if near:
+        print("near-misses (read as mistakes; align them or separate them clearly):")
+        for p, q in near:
+            print(f"  x={p} vs x={q}: {q - p} px")
+    else:
+        print(f"no near-misses within {a.near} px")
+
+
+if __name__ == "__main__":
+    main()

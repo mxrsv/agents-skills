@@ -238,6 +238,7 @@ Under the [documentation rules](rules/core/docs.md), the conversation supplies g
 | [`frontend-design-audit`](skills/frontend-design-audit/SKILL.md)           | Off          |
 | [`prototype`](skills/prototype/SKILL.md)                                   | Throwaway prototype before committing          |
 | [`kyant-ui-rules`](skills/kyant-ui-rules/SKILL.md) | Review a UI mock or build against `rules/frontend.md`, rule by rule |
+| [`kyant-visual-axis`](skills/kyant-visual-axis/SKILL.md) | Measure 11 visual axes (grid, spacing, sizes, colour, shape, numbers…) with pixel and code scripts, draw them on the image, fix in a mock |
 | [`liquid-glass-design`](skills/liquid-glass-design/SKILL.md) | iOS 26 Liquid Glass: SwiftUI, UIKit, WidgetKit |
 | [`design-system`](skills/design-system/SKILL.md) | Extract tokens into `DESIGN.md` + preview, score UI on 10 dimensions, flag AI slop |
 | [`make-interfaces-feel-better`](skills/make-interfaces-feel-better/SKILL.md) | Polish details: concentric radius, optical alignment, `tabular-nums`, transitions, hit areas |
