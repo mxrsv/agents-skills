@@ -26,7 +26,7 @@ The axes, what to measure and the usual faults: [references/axes.md](references/
    - Web and HTML mocks: read boxes from the page with `page.mjs --boxes SELECTOR` (position, padding, margin, gap,
      radius, border, font, colours as `rgb()`); pixels only for what the page cannot report.
    - Native renders: `measure.py` (edges and near-misses, padding, corner radius).
-   - Colours: `oklch.py` (hue gaps, close pairs, contrast). Code: `scale-check.py` (hand-typed spacing, radius and
+   - Colours: `oklch.py` (hue gaps, close pairs, contrast; also every fill layer, axis 7). Code: `scale-check.py` (hand-typed spacing, radius and
      size off the repo's scale, Tailwind included).
    - Write the first and second thing the eye hits.
 4. **Draw.** `annotate.py` puts axis lines, bad/warn/good boxes, ghost targets and the eye path on the image; make a

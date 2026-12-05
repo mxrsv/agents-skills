@@ -31,5 +31,8 @@ Each line: what went wrong, then what to do. From the TinySift visual-axis pass,
   faults on a site with hundreds. Treat "0 found" as a question; the script now warns when it reads no literals.
 - **Retina doubling.** A 2× capture doubles every pixel distance: 16 pt padding reads 32 and a 6 pt step reads as a
   12 px near-miss. `measure.py` reports points and reads the scale from the PNG's dpi; pass `--scale` otherwise.
+- **Fills left unmeasured because only text contrast was checked.** A menu bar audit passed 4.5:1 and 3:1 while card
+  (#1c2029 → #161a21), field (#21242c) and quiet button (#272b33) sat dE 0.017–0.04 from the page (#0f1117). Run the
+  axis 7 fill-step check (`oklch.py --close 0.04 --bg PAGE` over every fill) in every colour pass.
 - **Switch explosion.** Every switch multiplies the mock check's combinations; after the owner picks, delete the
   options not picked.

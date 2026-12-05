@@ -40,16 +40,21 @@ where they differ.
 
 6. **Colour and contrast.** Every colour has one job: data, state, or category identity. Category tones share one
    band and keep clear of state colours and of each other. Text contrast 4.5:1, icons and bars 3:1.
-   Measure: `oklch.py` with every colour that can share a screen, `--bg` for contrast.
+   Measure: `oklch.py` with every colour that can share a screen, `--bg` for contrast. Text and icon contrast is
+   not the whole colour check; fills are axis 7.
    Faults: two jobs on one hue (blue for both "press here" and "news"); a tone moved away from one neighbour into
    another; an identity tone between warning and ok.
 7. **Shape (border, radius, fill, shadow).** One radius per level, growing outward (row < control < card <
    dialog); nested radius = outer radius − padding; borders only with a job, faint and the same everywhere; groups
    separate by a fill step, not divider lines; fill steps and shadows from one scale.
    Measure: `page.mjs --boxes` on web; `measure.py --corner` on native renders (filled boxes only, approximate);
-   `scale-check.py --radius`; fills from code or the page.
+   `scale-check.py --radius`; fills from code or the page. Required fill-step check: `oklch.py --close 0.04
+   --bg PAGE` over every fill that can show at once (page, card, both ends if a gradient, input field, quiet or
+   secondary control, selected tab or row, warning wash). Adjacent layers under dE 0.04 are a fault: the eye cannot
+   separate them. The script's default `--close` is 0.10 (a looser CLOSE flag); pass 0.04 for this check.
    Faults: radius values off the token set; an inner radius equal to the outer one; a border around something that
-   needs none.
+   needs none; a gradient card whose bottom edge melts into the page; an input field that reads as a card;
+   control, field and card in one lightness band.
 
 ## Meaning
 
