@@ -29,5 +29,7 @@ Each line: what went wrong, then what to do. From the TinySift visual-axis pass,
   `scale-check.py` filters by path, and `--exclude` adds to its defaults (`node_modules`, `.next`, build output).
 - **A clean result from a tool that read nothing.** The first `scale-check.py` saw no Tailwind and reported zero
   faults on a site with hundreds. Treat "0 found" as a question; the script now warns when it reads no literals.
+- **Retina doubling.** A 2× capture doubles every pixel distance: 16 pt padding reads 32 and a 6 pt step reads as a
+  12 px near-miss. `measure.py` reports points and reads the scale from the PNG's dpi; pass `--scale` otherwise.
 - **Switch explosion.** Every switch multiplies the mock check's combinations; after the owner picks, delete the
   options not picked.

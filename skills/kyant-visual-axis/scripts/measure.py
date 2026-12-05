@@ -18,6 +18,10 @@ Modes (default: --edges):
                      left edge x and top edge y (read them with --rows/--cols). Native renders only:
                      on web pages read border-radius with page.mjs. --max-radius caps the search (40).
 
+Retina: positions you pass are image pixels; distances printed (gaps, padding, radius, near-misses)
+are design points = image px / --scale. --scale defaults from the PNG's dpi (macOS screenshots are
+144 dpi = 2x); headless Chrome captures carry no dpi, so pass --scale to match page.mjs --dpr.
+
 Options: --x0 --x1 --y0 --y1 (region), --step N (default 2), --thr N luminance jump that counts as
 an edge (default 40; low-contrast cards and borders need about 8), --tol N edges this close
 are one axis (default 3), --near N flag pairs closer than this (default 16, so a 16 px inset is
@@ -96,13 +100,22 @@ def main():
     ap.add_argument("--near", type=int, default=16)
     ap.add_argument("--min-count", type=int, default=3)
     ap.add_argument("--max-radius", type=int, default=40)
+    ap.add_argument("--scale", type=float, help="image pixels per design point (2 for Retina); default: from the PNG's dpi, else 1")
     a = ap.parse_args()
 
-    im = Image.open(a.image).convert("RGB")
+    raw = Image.open(a.image)
+    dpi = (raw.info.get("dpi") or (72, 72))[0]
+    k = a.scale or (round(dpi / 72) if dpi >= 100 else 1)
+    src = "--scale" if a.scale else (f"PNG dpi {dpi:.0f}" if dpi >= 100 else "no Retina dpi in the file; pass --scale 2 for a 2x capture")
+    im = raw.convert("RGB")
     W, H = im.size
     x0, x1 = a.x0 or 0, a.x1 or W
     y0, y1 = a.y0 or 0, a.y1 or H
-    print(f"{a.image}: {W}x{H}, region x {x0}-{x1}, y {y0}-{y1}")
+    # Inputs (--x0, --rows, --box, ...) are image pixels; every distance printed is in design points
+    # (image px / scale), and --tol, --near, --max-radius are design points too.
+    pt = lambda v: f"{v / k:g}" if k == 1 else f"{v / k:.1f}".rstrip("0").rstrip(".")
+    a.tol, a.near, a.max_radius = a.tol * k, a.near * k, a.max_radius * k
+    print(f"{a.image}: {W}x{H} px, scale {k:g} ({src}); distances in points; region x {x0}-{x1}, y {y0}-{y1}")
 
     if a.rows:
         for y in ints(a.rows):
@@ -111,7 +124,7 @@ def main():
     if a.cols:
         for x in ints(a.cols):
             e = merge(col_edges(im, x, y0, y1, a.thr), a.tol)
-            gaps = [b - c for c, b in zip(e, e[1:])]
+            gaps = [pt(b - c) for c, b in zip(e, e[1:])]
             print(f"col x={x}: edges {e}\n  gaps {gaps}")
         return
     if a.box:
@@ -122,18 +135,19 @@ def main():
         ink = lambda x, y: abs(lum(im.getpixel((x, y))) - lum(fill)) >= a.thr // 2
         # Left/right from the middle third of the rows, so rounded corners never count as content;
         # top/bottom from the columns between the content's left and right. A line that is ink almost
-        # end to end is the box's own border, not content, and is skipped; the 3 px next to each edge are
+        # end to end is the box's own border, not content, and is skipped; the 3 pt next to each edge are
         # skipped too (anti-aliasing).
         band = range(by1 + h // 3, by2 - h // 3)
-        cols = [x for x in range(bx1 + 3, bx2 - 3) if 0 < sum(ink(x, y) for y in band) < 0.9 * len(band)]
+        edge = round(3 * k)  # anti-aliased edge, in image pixels
+        cols = [x for x in range(bx1 + edge, bx2 - edge) if 0 < sum(ink(x, y) for y in band) < 0.9 * len(band)]
         if not cols:
             sys.exit("box: no content in the middle third; lower --thr or check the box")
         cx1, cx2 = min(cols), max(cols)
         span = range(cx1, cx2 + 1)
-        rows = [y for y in range(by1 + 3, by2 - 3) if 0 < sum(ink(x, y) for x in span) < 0.9 * len(span)]
+        rows = [y for y in range(by1 + edge, by2 - edge) if 0 < sum(ink(x, y) for x in span) < 0.9 * len(span)]
         cy1, cy2 = min(rows), max(rows)
         print(f"fill #{fill[0]:02x}{fill[1]:02x}{fill[2]:02x}; content {cx1},{cy1}-{cx2},{cy2}")
-        print(f"padding left {cx1 - bx1}, top {cy1 - by1}, right {bx2 - 1 - cx2}, bottom {by2 - 1 - cy2}")
+        print(f"padding left {pt(cx1 - bx1)}, top {pt(cy1 - by1)}, right {pt(bx2 - 1 - cx2)}, bottom {pt(by2 - 1 - cy2)}")
         return
     if a.corner:
         cx, cy = ints(a.corner)
@@ -149,10 +163,10 @@ def main():
                 half = bg + (v[i + 2] - bg) / 2
                 j = next(k for k in range(1, i + 3) if (v[k] - half) * (v[0] - half) <= 0)
                 t = j - 1 + (half - v[j - 1]) / ((v[j] - v[j - 1]) or 1)
-                print(f"approx radius {t / (1 - 2 ** -0.5):.1f} px (diagonal crossing at {t:.2f} px; "
+                print(f"approx radius {t / (1 - 2 ** -0.5) / k:.1f} pt (diagonal crossing at {t:.2f} image px; "
                       f"give the exact edge x and y from --rows/--cols)")
                 return
-        sys.exit(f"corner: no fill within a {a.max_radius} px radius; the point may be off, the box may be "
+        sys.exit(f"corner: no fill within a {pt(a.max_radius)} pt radius; the point may be off, the box may be "
                  "border-only, or text sits in the corner. On web pages read border-radius with page.mjs.")
 
     # Default: edge histogram.
@@ -170,9 +184,9 @@ def main():
         print("near-misses to check (an inset equal to a scale step is padding, not a fault; edges from\n"
               "  charts, gradients or letter shapes are noise; confirm each on the image):")
         for p, q in near:
-            print(f"  x={p} vs x={q}: {q - p} px")
+            print(f"  x={p} vs x={q}: {pt(q - p)} pt")
     else:
-        print(f"no near-misses within {a.near} px")
+        print(f"no near-misses within {pt(a.near)} pt")
 
 
 if __name__ == "__main__":

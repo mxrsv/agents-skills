@@ -28,7 +28,12 @@ const profile = mkdtempSync(join(tmpdir(), 'kva-chrome-'));
 const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', `--remote-debugging-port=${port}`,
   `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const done = code => { try { chrome.kill(); } catch {} rmSync(profile, { recursive: true, force: true }); process.exit(code); };
+const done = async code => {
+  try { chrome.kill(); } catch {}
+  await new Promise(r => { if (chrome.exitCode !== null) r(); else { chrome.once('exit', r); setTimeout(r, 3000); } });
+  try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
+  process.exit(code);
+};
 
 let ws;
 for (let i = 0; i < 75 && !ws; i++) {
@@ -38,7 +43,7 @@ for (let i = 0; i < 75 && !ws; i++) {
   } catch {}
   if (!ws) await sleep(200);
 }
-if (!ws) { console.error('Chrome did not start'); done(1); }
+if (!ws) { console.error('Chrome did not start'); await done(1); }
 await new Promise(r => { ws.onopen = r; });
 let id = 0; const pending = {};
 ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pending[m.id]) { pending[m.id](m); delete pending[m.id]; } };
@@ -52,7 +57,7 @@ const wait = opt('--wait');
 for (let i = 0; i < 100; i++) {
   const ready = await evaluate(`document.readyState === 'complete' && ${wait ? `!!document.querySelector(${JSON.stringify(wait)})` : 'true'}`);
   if (ready) break;
-  if (i === 99) { console.error(`timed out waiting for ${wait || 'load'}`); done(1); }
+  if (i === 99) { console.error(`timed out waiting for ${wait || 'load'}`); await done(1); }
   await sleep(200);
 }
 await evaluate(`document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))`);
@@ -83,4 +88,4 @@ if (shot) {
   console.error(`saved ${shot} (${W * dpr}x${H * dpr})`);
 }
 ws.close();
-done(0);
+await done(0);

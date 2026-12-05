@@ -54,7 +54,8 @@ Google Chrome; the rest are stdlib. Quote colour values: zsh reads an unquoted `
 | `oklch.py` | OKLCH per colour, pairwise ΔE and hue gap, close pairs, WCAG contrast; hex, `rgb()`, `oklch()`, `oklab()`, alpha blended over `--bg` | `oklch.py 'cpu=#22c3d6' 'disk=oklch(0.65 0.19 254)' --bg '#1c1e22'` |
 | `scale-check.py` | Hand-typed padding, spacing, gap, radius, size in Swift, CSS and Tailwind/TSX vs the scale | `scale-check.py src --space 4,8,12,16,20,24 --radius 4,8,12` |
 
-Each script prints its usage with `--help`.
+Each script prints its usage with `--help`. Retina: `measure.py` prints distances in design points; it reads the
+scale from a macOS screenshot's 144 dpi, and a headless capture needs `--scale` equal to `page.mjs --dpr`.
 
 ## Related
 
