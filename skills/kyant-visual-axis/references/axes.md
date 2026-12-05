@@ -9,7 +9,8 @@ where they differ.
 1. **Grid and baselines.** Vertical edges shared across header, hero, bars, lists; gutters equal across rows;
    horizontal baselines shared along a row (a large figure and its unit, cells of a table row); icons centred
    optically on their text.
-   Measure: `measure.py` default mode (edge histogram, near-misses), `--rows` for baselines.
+   Measure: `axis-lint.mjs --left/--right` on web and mocks; `measure.py --side left` and `--side right` on renders,
+   `--rows` for baselines. Both sides every time: right edges are where values, buttons and bar ends drift.
    Faults: near-miss (edges 4–15 px apart read as a mistake; a clear offset or exact match reads as intent; an
    inset equal to a scale step, such as 16 px card padding, is padding, not a near-miss); a
    decorative tile pushing a figure off the list's column; two grids on one page with gutters that do not meet.

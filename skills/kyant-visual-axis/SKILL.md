@@ -23,9 +23,11 @@ The axes, what to measure and the usual faults: [references/axes.md](references/
 2. **Pick the axes.** Default: all 11 in [axes.md](references/axes.md); say which groups were checked. Run each picked
    axis under the condition matrix there (appearances, sizes, worst data, states) or name the cells skipped.
 3. **Measure.**
-   - Web and HTML mocks: read boxes from the page with `page.mjs --boxes SELECTOR` (position, padding, margin, gap,
-     radius, border, font, colours as `rgb()`); pixels only for what the page cannot report.
+   - Web and HTML mocks: `axis-lint.mjs` first (left and right edge groups, spacing and type scale, concentric radius;
+     exits 1 on a fault; the repo's `DESIGN.md` may give its own command), then `page.mjs --boxes SELECTOR` for the rest.
    - Native renders: `measure.py` (edges and near-misses, padding, corner radius).
+   - Edges: always both sides. Right edges (values, buttons, bar ends) drift as often as left ones and were missed when
+     only left edges were measured.
    - Colours: `oklch.py` (hue gaps, close pairs, contrast; also every fill layer, axis 7). Code: `scale-check.py` (hand-typed spacing, radius and
      size off the repo's scale, Tailwind included).
    - Write the first and second thing the eye hits.
@@ -43,13 +45,14 @@ The axes, what to measure and the usual faults: [references/axes.md](references/
 
 ## Scripts
 
-Pillow scripts run with `uv run --no-project --with pillow python -I <script> ...`; `page.mjs` needs Node 22+ and
+Pillow scripts run with `uv run --no-project --with pillow python -I <script> ...`; `page.mjs` and `axis-lint.mjs` (both on `cdp.mjs`) need Node 22+ and
 Google Chrome; the rest are stdlib. Quote colour values: zsh reads an unquoted ` #...` as a comment.
 
 | Script | Does | Example |
 | --- | --- | --- |
+| `axis-lint.mjs` | Live page or mock: pass/fail on edge groups, spacing scale, type scale, concentric radius; exit 1 on a fault | `node axis-lint.mjs URL --root '#stage' --left '.title, .list' --right '.value' --type 12,14 --radius` |
 | `page.mjs` | Live page: screenshot and real box values per selector | `node page.mjs http://localhost:3000/ --boxes 'main section' --shot s.png` |
-| `measure.py` | Left-edge histogram and near-misses (default), edges on rows or columns, ink padding in a box, corner radius of a filled box | `measure.py s.png --x0 230 --x1 700` · `--box 242,180,1118,700` · `--corner 242,180` |
+| `measure.py` | Edge histogram and near-misses (default; `--side left` or `right`), edges on rows or columns, ink padding in a box, corner radius of a filled box | `measure.py s.png --x0 230 --x1 700 --side right` · `--box 242,180,1118,700` · `--corner 242,180` |
 | `annotate.py` | Draws a JSON list of ops on an image, legend and verdict band | `annotate.py s.png ops.json out.png` |
 | `oklch.py` | OKLCH per colour, pairwise ΔE and hue gap, close pairs, WCAG contrast; hex, `rgb()`, `oklch()`, `oklab()`, alpha blended over `--bg` | `oklch.py 'cpu=#22c3d6' 'disk=oklch(0.65 0.19 254)' --bg '#1c1e22'` |
 | `scale-check.py` | Hand-typed padding, spacing, gap, radius, size in Swift, CSS and Tailwind/TSX vs the scale | `scale-check.py src --space 4,8,12,16,20,24 --radius 4,8,12` |

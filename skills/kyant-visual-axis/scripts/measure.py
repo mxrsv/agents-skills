@@ -6,8 +6,9 @@ Run: uv run --no-project --with pillow python -I measure.py IMAGE [mode] [option
 
 Modes (default: --edges):
   --edges            Scan every --step rows between --y0/--y1; take the first edge after --x0 on each
-                     row; print edge positions by frequency and flag near-misses (two edges more than
-                     --tol and at most --near px apart).
+                     row (with --side right: the last edge before --x1, for values, buttons and bar ends);
+                     print edge positions by frequency and flag near-misses (two edges more than
+                     --tol and at most --near px apart). Run both sides: right edges drift as often as left.
   --rows Y,Y,...     Print every edge on each row between --x0 and --x1.
   --cols X,X,...     Print every edge down each column between --y0 and --y1 (vertical rhythm).
   --box X1,Y1,X2,Y2  Padding: the most common colour in the box is its fill; content is everything
@@ -94,6 +95,7 @@ def main():
     m.add_argument("--corner")
     for k in ("x0", "x1", "y0", "y1"):
         ap.add_argument("--" + k, type=int)
+    ap.add_argument("--side", choices=["left", "right"], default="left")
     ap.add_argument("--step", type=int, default=2)
     ap.add_argument("--thr", type=int, default=40)
     ap.add_argument("--tol", type=int, default=3)
@@ -174,9 +176,9 @@ def main():
     for y in range(y0, y1, a.step):
         e = row_edges(im, y, x0, x1, a.thr)
         if e:
-            hits[e[0]] += 1
+            hits[e[0] if a.side == "left" else e[-1]] += 1
     groups = [(p, n) for p, n in cluster(hits, a.tol) if n >= a.min_count]
-    print("left edges (position: rows):")
+    print(f"{a.side} edges (position: rows):")
     for p, n in groups:
         print(f"  x={p}: {n}")
     near = [(p, q) for (p, _), (q, _) in zip(groups, groups[1:]) if a.tol < q - p < a.near]
