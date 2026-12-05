@@ -11,10 +11,10 @@ OPS.json (coordinates in the source image's pixels; the output is upscaled by "s
   "verdict_kind": "bad",                               # bad | good
   "legend": {"eye": "eye path", "axis": "axis", "bad": "off", "good": "right", "ghost": "should be"},
   "ops": [
-    ["v", 242, "left edge"],                           # vertical axis line, optional label
+    ["v", 242, "left edge"],                           # vertical axis line, optional label (+ label y)
     ["h", 150, null],                                  # horizontal axis line (baselines)
-    ["box", [242, 95, 700, 250], "label", "bad", [250, 60]],   # bad|good box, label position
-    ["ghost", [316, 95, 400, 160], "label", [320, 170]],       # dashed target box
+    ["box", [242, 95, 700, 250], "label", "bad", [250, 60]],   # bad|warn|good; label position optional
+    ["ghost", [316, 95, 400, 160], "label", [320, 170]],       # dashed target box; label position optional
     ["dot", [880, 140]],                               # ring around a small spot
     ["eye", [400, 130], [400, 190], "number first"]    # eye stop: target, bubble position, note
   ]
@@ -29,6 +29,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 AXIS, EYE, BAD, GOOD, GHOST = (56, 214, 255), (255, 214, 10), (255, 69, 58), (48, 209, 88), (255, 255, 255)
+KINDS = {"bad": BAD, "warn": (255, 159, 10), "good": GOOD}
 FONTS = ["/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/Helvetica.ttc"]
 
 
@@ -92,7 +93,8 @@ def main():
                 # Stagger labels of lines that sit close together so they never overlap.
                 row = sum(1 for px in v_labels if abs(px - x) < 140)
                 v_labels.append(x)
-                label(d, (x + 12, H - 70 - 50 * row), op[2], AXIS, 24)
+                y = op[3] * s if len(op) > 3 else 20 + 50 * row  # optional 4th item: label y
+                label(d, (x + 12, y), op[2], AXIS, 24)
         elif k == "h":
             y = S(op[1])
             dashed(d, (0, y), (W, y), AXIS + (110,), 2)
@@ -100,14 +102,23 @@ def main():
                 label(d, (20, y + 8), op[2], AXIS, 24)
         elif k == "box":
             x1, y1, x2, y2 = map(S, op[1])
-            col = BAD if op[3] == "bad" else GOOD
+            kind = op[3] if len(op) > 3 else "bad"
+            if kind not in KINDS:
+                sys.exit(f"box kind must be one of {', '.join(KINDS)}, got {kind!r}")
+            col = KINDS[kind]
             d.rounded_rectangle((x1, y1, x2, y2), radius=10, outline=col, width=5)
-            label(d, (S(op[4][0]), S(op[4][1])), op[2], col)
+            pos = (S(op[4][0]), S(op[4][1])) if len(op) > 4 else (x1, max(y1 - 44, 0))
+            label(d, pos, op[2], col)
         elif k == "ghost":
             x1, y1, x2, y2 = map(S, op[1])
-            for a, b in [((x1, y1), (x2, y1)), ((x2, y1), (x2, y2)), ((x2, y2), (x1, y2)), ((x1, y2), (x1, y1))]:
+            # A dark line under the white dashes keeps the ghost visible on light surfaces.
+            sides = [((x1, y1), (x2, y1)), ((x2, y1), (x2, y2)), ((x2, y2), (x1, y2)), ((x1, y2), (x1, y1))]
+            for a, b in sides:
+                d.line([a, b], fill=(0, 0, 0, 170), width=5)
+            for a, b in sides:
                 dashed(d, a, b, GHOST, 3, 12, 8)
-            label(d, (S(op[3][0]), S(op[3][1])), op[2], GHOST, 24)
+            pos = (S(op[3][0]), S(op[3][1])) if len(op) > 3 else (x1, y2 + 8)
+            label(d, pos, op[2], GHOST, 24)
         elif k == "dot":
             x, y = S(op[1][0]), S(op[1][1])
             d.ellipse((x - 24, y - 24, x + 24, y + 24), outline=BAD, width=5)

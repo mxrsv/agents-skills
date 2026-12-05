@@ -1,7 +1,8 @@
 # The 11 axes
 
 Four groups. Each axis: what it checks, how to measure it, the faults seen most. Rules quoted live in
-`~/.claude/rules/frontend.md` and the repo's `DESIGN.md`; the repo wins where they differ.
+`~/.claude/rules/frontend.md` and the repo's `DESIGN.md` (else its `AGENTS.md` and `docs/specs/`); the repo wins
+where they differ.
 
 ## Position
 
@@ -9,12 +10,14 @@ Four groups. Each axis: what it checks, how to measure it, the faults seen most.
    horizontal baselines shared along a row (a large figure and its unit, cells of a table row); icons centred
    optically on their text.
    Measure: `measure.py` default mode (edge histogram, near-misses), `--rows` for baselines.
-   Faults: near-miss (edges 3–16 px apart read as a mistake; a clear offset or exact match reads as intent); a
+   Faults: near-miss (edges 4–15 px apart read as a mistake; a clear offset or exact match reads as intent; an
+   inset equal to a scale step, such as 16 px card padding, is padding, not a near-miss); a
    decorative tile pushing a figure off the list's column; two grids on one page with gutters that do not meet.
 2. **Spacing (padding, margin, gap, vertical rhythm).** Every value on the scale; things in one group closer than
    the groups are to each other (card padding < gap between cards); the same card kind has the same padding on every
    page; header → hero → bar → list steps follow the scale.
-   Measure: `measure.py --box` (padding), `--cols` (vertical gaps), `scale-check.py` (literals in code).
+   Measure: `page.mjs --boxes` on web; `measure.py --box` (ink padding: text line spacing adds 4–8 px above and
+   below), `--cols` (vertical gaps); `scale-check.py` (literals in code).
    Faults: values off the scale (10, 14 on a 4/8/12/16 scale); a group gap smaller than its inner padding.
 3. **Sizes.** Control heights, row heights, icon sizes, hit areas from one scale; hit area at least the platform
    minimum.
@@ -43,7 +46,8 @@ Four groups. Each axis: what it checks, how to measure it, the faults seen most.
 7. **Shape (border, radius, fill, shadow).** One radius per level, growing outward (row < control < card <
    dialog); nested radius = outer radius − padding; borders only with a job, faint and the same everywhere; groups
    separate by a fill step, not divider lines; fill steps and shadows from one scale.
-   Measure: `measure.py --corner` (approximate), `scale-check.py --radius`, read fills from code or the DOM.
+   Measure: `page.mjs --boxes` on web; `measure.py --corner` on native renders (filled boxes only, approximate);
+   `scale-check.py --radius`; fills from code or the page.
    Faults: radius values off the token set; an inner radius equal to the outer one; a border around something that
    needs none.
 
@@ -71,7 +75,8 @@ Four groups. Each axis: what it checks, how to measure it, the faults seen most.
 Check every picked axis in each cell, or name the cells skipped:
 
 - Appearance: dark, light, and any material look the owner uses (Liquid Glass).
-- Window size: the smallest supported, the default, the widest.
+- Size: the smallest supported window, the default, the widest; on web the breakpoints (mobile, tablet, desktop)
+  and a 2× device pixel ratio.
 - Data: real, worst case (long names, huge numbers), empty.
 - State: loading, error, hover, disabled, done.
 

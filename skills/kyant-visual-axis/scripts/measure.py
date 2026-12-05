@@ -12,11 +12,16 @@ Modes (default: --edges):
   --cols X,X,...     Print every edge down each column between --y0 and --y1 (vertical rhythm).
   --box X1,Y1,X2,Y2  Padding: the most common colour in the box is its fill; content is everything
                      else (left/right read from the middle third of the rows, so corners never count).
-  --corner X,Y       Approximate radius of a top-left rounded corner; X,Y = the box's left edge x
-                     and top edge y (read them with --rows/--cols). Mirror the image for other corners.
+                     This is ink padding: text line spacing adds 4-8 px above and below a line, so
+                     compare with the CSS/SwiftUI value before calling it off-scale.
+  --corner X,Y       Approximate radius of a top-left rounded corner of a FILLED box; X,Y = the box's
+                     left edge x and top edge y (read them with --rows/--cols). Native renders only:
+                     on web pages read border-radius with page.mjs. --max-radius caps the search (40).
 
 Options: --x0 --x1 --y0 --y1 (region), --step N (default 2), --thr N luminance jump that counts as
-an edge (default 40), --tol N edges this close are one axis (default 3), --near N (default 16),
+an edge (default 40; low-contrast cards and borders need about 8), --tol N edges this close
+are one axis (default 3), --near N flag pairs closer than this (default 16, so a 16 px inset is
+not flagged),
 --min-count N rows an edge needs before it counts (default 3).
 """
 import argparse
@@ -90,6 +95,7 @@ def main():
     ap.add_argument("--tol", type=int, default=3)
     ap.add_argument("--near", type=int, default=16)
     ap.add_argument("--min-count", type=int, default=3)
+    ap.add_argument("--max-radius", type=int, default=40)
     a = ap.parse_args()
 
     im = Image.open(a.image).convert("RGB")
@@ -135,7 +141,10 @@ def main():
         # curve crosses the diagonal at t = r * (1 - 1/sqrt(2)); find t at half the bg->fill step.
         v = [lum(im.getpixel((cx + i, cy + i))) for i in range(min(120, W - cx, H - cy))]
         bg = v[0]
+        limit = a.max_radius * (1 - 2 ** -0.5) + 2
         for i in range(len(v) - 3):
+            if i > limit:
+                break
             if abs(v[i] - bg) >= a.thr // 2 and max(v[i:i + 3]) - min(v[i:i + 3]) <= 6:
                 half = bg + (v[i + 2] - bg) / 2
                 j = next(k for k in range(1, i + 3) if (v[k] - half) * (v[0] - half) <= 0)
@@ -143,7 +152,8 @@ def main():
                 print(f"approx radius {t / (1 - 2 ** -0.5):.1f} px (diagonal crossing at {t:.2f} px; "
                       f"give the exact edge x and y from --rows/--cols)")
                 return
-        sys.exit("corner: no fill found along the diagonal; check the point and --thr")
+        sys.exit(f"corner: no fill within a {a.max_radius} px radius; the point may be off, the box may be "
+                 "border-only, or text sits in the corner. On web pages read border-radius with page.mjs.")
 
     # Default: edge histogram.
     hits = Counter()
@@ -155,9 +165,10 @@ def main():
     print("left edges (position: rows):")
     for p, n in groups:
         print(f"  x={p}: {n}")
-    near = [(p, q) for (p, _), (q, _) in zip(groups, groups[1:]) if a.tol < q - p <= a.near]
+    near = [(p, q) for (p, _), (q, _) in zip(groups, groups[1:]) if a.tol < q - p < a.near]
     if near:
-        print("near-misses (read as mistakes; align them or separate them clearly):")
+        print("near-misses to check (an inset equal to a scale step is padding, not a fault; edges from\n"
+              "  charts, gradients or letter shapes are noise; confirm each on the image):")
         for p, q in near:
             print(f"  x={p} vs x={q}: {q - p} px")
     else:

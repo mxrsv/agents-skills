@@ -4,15 +4,17 @@
 Run: python3 scale-check.py PATH... [--space 4,8,12] [--radius 4,8,12] [--size 24,28,32]
                             [--allow 0,1] [--exclude Snapshot --exclude Tests] [--list]
 
-Reads Swift (.padding(N), .padding(.edge, N), spacing: N, cornerRadius: N, .frame(width|height: N))
-and CSS/SCSS/HTML (padding, margin, gap, border-radius, width, height in px). Token references
-(Theme.Space.s3, var(--gap)) are not literals and are not counted.
+Reads Swift (.padding(N), .padding(.edge, N), spacing: N, cornerRadius: N, .frame(width|height: N)),
+CSS/SCSS/HTML (padding, margin, gap, border-radius, width, height in px), and TSX/JSX/Vue/Svelte/Astro
+(Tailwind classes p-3, gap-1.5, w-[30px], rounded-[14px] at 4 px per unit; inline style objects).
+Token references (Theme.Space.s3, var(--gap), rounded-lg) are not literals and are not counted.
 
 --space   spacing scale; default: multiples of 4
 --radius  radius scale; without it radius values are listed but not judged
 --size    size scale for frame/width/height; without it sizes are skipped
 --allow   values always fine (default 0,1)
---exclude path substring to skip; repeatable; default: Snapshot, Tests, test/, node_modules, .build, dist
+--exclude extra path substring to skip, added to the defaults: Snapshot, Tests, test/,
+          node_modules, .build, dist, .next, out/, build/, coverage
 --list    print file:line for every off-scale literal
 Stdlib only.
 """
@@ -28,12 +30,28 @@ SWIFT = {
     "radius": [re.compile(r"cornerRadius:\s*" + NUM)],
     "size": [re.compile(r"\.frame\([^)]*?\b(?:width|height|minWidth|minHeight|idealHeight):\s*" + NUM)],
 }
-CSS_PROP = re.compile(r"\b(padding|margin|gap|row-gap|column-gap|border-radius|width|height|min-height|min-width)"
+CSS_PROP = re.compile(r"(?<![-\w])(padding|margin|gap|row-gap|column-gap|border-radius|width|height|min-height|min-width)"
                       r"(?:-(?:top|right|bottom|left|inline|block)(?:-start|-end)?)?\s*:\s*([^;}\"]+)")
 PX = re.compile(NUM + r"px")
 CSS_KIND = {"border-radius": "radius", "width": "size", "height": "size", "min-height": "size", "min-width": "size"}
-EXTS = {".swift": "swift", ".css": "css", ".scss": "css", ".html": "css"}
-DEFAULT_EXCLUDE = ["Snapshot", "Tests", "test/", "node_modules", ".build", "dist"]
+# Tailwind: numeric classes are 4 px per unit (default theme); arbitrary values are read as written.
+TW_SPACE = re.compile(r"(?<![\w-])-?(?:p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y)"
+                      r"-(?:" + NUM + r"(?![\w.%/])|\[" + NUM + r"px\])")
+TW_RADIUS = re.compile(r"(?<![\w-])rounded(?:-[a-z]{1,2})?-\[" + NUM + r"px\]")
+TW_SIZE = re.compile(r"(?<![\w-])(?:w|h|size|min-w|min-h)-(?:" + NUM + r"(?![\w.%/])|\[" + NUM + r"px\])")
+# JSX/Vue inline style objects: numbers are px.
+JS_PROP = re.compile(r"(?<![\w-])(padding|margin|gap|rowGap|columnGap|borderRadius|width|height|minHeight|minWidth)"
+                     r"(?:Top|Right|Bottom|Left|Inline|Block)?\s*:\s*['\"]?" + NUM + r"(?:px)?['\"]?\s*[,}]")
+JS_KIND = {"borderRadius": "radius", "width": "size", "height": "size", "minHeight": "size", "minWidth": "size"}
+EXTS = {".swift": "swift", ".css": "css", ".scss": "css", ".html": "css",
+        ".tsx": "web", ".jsx": "web", ".vue": "web", ".svelte": "web", ".astro": "web"}
+DEFAULT_EXCLUDE = ["Snapshot", "Tests", "test/", "node_modules", ".build", "dist", ".next", "out/", "build/", "coverage"]
+
+
+def tw(m):
+    """Tailwind match -> px: a numeric unit is 4 px, an arbitrary [Npx] is N."""
+    unit, px = m.group(1), m.group(2)
+    return float(unit) * 4 if unit is not None else float(px)
 
 
 def nums(s):
@@ -59,7 +77,7 @@ def main():
     scales = {"space": nums(a.space) if a.space else None,
               "radius": nums(a.radius) if a.radius else None,
               "size": nums(a.size) if a.size else None}
-    exclude = a.exclude or DEFAULT_EXCLUDE
+    exclude = DEFAULT_EXCLUDE + (a.exclude or [])
 
     found = defaultdict(list)  # kind -> [(value, file, line)]
     files = 0
@@ -78,13 +96,24 @@ def main():
                             for pat in pats:
                                 for m in pat.finditer(line):
                                     found[kind].append((float(m.group(1)), p, i))
-                    else:
+                    if lang == "web":
+                        for m in TW_SPACE.finditer(line):
+                            found["space"].append((tw(m), p, i))
+                        for m in TW_SIZE.finditer(line):
+                            found["size"].append((tw(m), p, i))
+                        for m in TW_RADIUS.finditer(line):
+                            found["radius"].append((float(m.group(1)), p, i))
+                        for m in JS_PROP.finditer(line):
+                            found[JS_KIND.get(m.group(1), "space")].append((float(m.group(2)), p, i))
+                    if lang in ("css", "web"):
                         for m in CSS_PROP.finditer(line):
                             kind = CSS_KIND.get(m.group(1), "space")
                             for v in PX.findall(m.group(2)):
                                 found[kind].append((float(v), p, i))
 
     print(f"{files} files scanned (excluded: {', '.join(exclude)})")
+    if files and not any(found.values()):
+        print("WARNING: no literals found; this code may style in a way the script does not read (check by hand)")
     for kind in ("space", "radius", "size"):
         hits = found.get(kind, [])
         scale = scales[kind]

@@ -19,7 +19,15 @@ Each line: what went wrong, then what to do. From the TinySift visual-axis pass,
 - **Shell loops.** In zsh, `set -- $var` does not split; call the screenshot command once per URL through a function.
 - **Unreadable annotations.** Upscale 2× before drawing; labels in a dark pill, never over the numbers being judged;
   axis lines translucent.
+- **Text line spacing read as padding.** Pixel padding runs to the ink, so a 16 px CSS padding reads 22 px above a
+  line of text. Read the real value from the page or code before calling it off-scale.
+- **Live pages caught mid-load.** A first screenshot showed "Loading…" and a dev-overlay badge measured as an edge.
+  `page.mjs` waits for load and fonts and hides overlays; pass `--wait` for late content.
+- **Low-contrast cards.** Dark cards one step above the page, or light cards drawn only by a 1 px border, give no
+  edges at the default threshold; use `--thr 8`, or read the boxes from the page.
 - **Wrong totals from a filter.** Counting literals with `grep -h | grep -v Snapshot` filters lines, not files.
-  `scale-check.py --exclude` filters by path.
+  `scale-check.py` filters by path, and `--exclude` adds to its defaults (`node_modules`, `.next`, build output).
+- **A clean result from a tool that read nothing.** The first `scale-check.py` saw no Tailwind and reported zero
+  faults on a site with hundreds. Treat "0 found" as a question; the script now warns when it reads no literals.
 - **Switch explosion.** Every switch multiplies the mock check's combinations; after the owner picks, delete the
   options not picked.
