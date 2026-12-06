@@ -86,8 +86,7 @@ Read this before drawing a new mock or file. Check each surface against the sect
 - **Verify before showing.** Run `~/.claude/scripts/check-mock-shell.sh <mock.html>` (it renders every axis combination), screenshot with `?capture=1` once `<html data-ready>` is set, try worst-case data at the compact size, and fix clipping, shifts and rulebook failures.
 - **One fresh review.** Run `mock-review` with the render, the taste brief and the reference: hierarchy, flow, real icons, shared blocks, computable figures, labelled illustrations; every settled decision traces to a spec line.
 - **Whole-app mocks:** compare the owner's real window beside the mock, per page and look.
-- **One choice.** Open the recommended preset and name the visible trade-off. After the owner picks, remove the options not picked. Before a redesign spec, grill intent: which parts work for real, which only show.
-
+- **One choice.** Open the recommended preset and name the visible trade-off. After the owner picks, remove the options not picked.
 ### Build
 
 - **Hit every surface.** Before calling UI work done, walk the repo's surfaces and say which applied and what was checked: every entry point to the feature (main view, settings, menu or command palette, shortcut), each client or window size, light and dark, each data or connection mode (local, remote, empty, many), reverse states, translated copy, and docs that now describe it wrongly.
