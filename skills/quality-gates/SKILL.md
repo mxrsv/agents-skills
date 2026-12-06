@@ -33,11 +33,11 @@ one at a time. Name the chosen module(s) to the user in one line.
 ## Flows
 
 - **New project or preset adoption:** `study` (optional) → `probe` → `gates`.
-- **New or reshaped control:** `primitive` → `states` → `review` → owner's eye (eye approval in `kyant-ui-rules`).
+- **New or reshaped control:** `primitive` → `states` → `review` → ship; the owner looks after it lands (`rules/frontend.md`, Ship, then look).
 - **A mistake made twice:** skill `write-rule` picks the tier; a lint tier goes `probe` →
   `gates`, and the new check gets a row in `references/rule-map.md`.
 - **Before a UI commit:** the repo's lint (installed by `gates`) → `review`.
-- **Before a UI push or merge:** eye approval.
+- **Before a UI push or merge:** the lint and `review` pass; no eye approval (`rules/frontend.md`, Ship, then look).
 
 ## Outside this bundle
 

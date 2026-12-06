@@ -57,7 +57,7 @@ FACTS (sourced):
   [F1] {finding} — Source: {source} — Confidence: high/medium/low
 
 INTERPRETATIONS (analysis):
-  [I1] {insight} — Based on: F1, F3 — Confidence: {%}
+  [I1] {insight} — Based on: F1, F3 — Confidence: high/medium/low
 
 GAPS:
   [G1] {what's missing} — Impact: high/medium/low
@@ -72,7 +72,3 @@ RECOMMENDATION (draft — requires human review):
 - Include source credibility and confidence levels
 - Return the draft as text. Relevant research, approved decisions and rejected alternatives belong in the caller's spec under `docs/specs/`; do not create a separate research document. Raw exploratory notes stay in scratchpad. Without a spec, return findings in conversation; do not require or create a tracker issue.
 - Return one draft that states its assumptions and gaps; the caller decides whether to continue
-
-## Domain Expertise
-
-Market research, competitive analysis, brainstorming techniques (SCAMPER, Six Hats, Mind Mapping), strategic analysis (SWOT, Porter's Five Forces), data synthesis, information architecture.

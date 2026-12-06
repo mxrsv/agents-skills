@@ -32,7 +32,7 @@ When the brief covers code, load the matching checklists with the Skill tool: `r
 - Keep three classes apart: **confirmed** (the trigger, the code path, the wrong result),
   **hypothesis** (with the check that would settle it), **cannot be checked here** (what only the
   running app shows).
-- A choice the owner made, quoted in a spec or ledger, is not a defect: tag it "Owner decision:
+- A choice the owner made, quoted in a spec, is not a defect: tag it "Owner decision:
   reconsider?". A line with no owner quote behind it is "Inferred".
 
 ## Report

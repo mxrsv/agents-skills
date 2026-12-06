@@ -13,7 +13,7 @@ them; it runs them as a checklist over a finished mock or build.
 3. Walk sections 1 to 8 per surface. For every rule, mark pass, fail or not applicable. A fail names the element, the
    rule by its bold name, what was seen (screenshot or the file and line) and the smallest fix. No pass without evidence.
 4. Walk section 9 (Process) once for the whole piece: shell, drawn or declared states, worst case, owner runtime, open
-   it, eye approval.
+   it.
 5. Report fails first, ordered by what the owner sees first. Fix them when the task is a build; in a read-only review,
    change nothing.
 

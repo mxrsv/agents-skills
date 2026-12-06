@@ -10,7 +10,7 @@ The builder already checks its own work (the done check, the owner-runtime check
 its own code: one run of agent `read-only-reviewer` with `effort: "xhigh"`, never the session
 that built; a model or effort the owner names wins.
 
-Give it the spec with its acceptance criteria and the owner's decisions, the active plan with its
+Give it the spec with its acceptance criteria and the owner's decisions, the approach agreed in chat or plan mode with its
 verification evidence, the diff range, the product and core paths, and how to run the repo's checks.
 
 | Angle | Run when | Trace |
@@ -34,5 +34,5 @@ It reads code and runs the existing tests; it does not launch the app. So a find
 (evidence before conclusions): **confirmed** (trigger, `path:line`, wrong result), **hypothesis** (with the check that
 settles it), or **runtime check outstanding** (whatever only the running product shows).
 
-The builder fixes what is confirmed and re-runs the gate. Then ask for the owner's eye, hypotheses
+The builder fixes what is confirmed and re-runs the gate. Then report hypotheses
 and outstanding runtime checks first, and update the spec's `## Status` with the commit.

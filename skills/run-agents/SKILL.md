@@ -45,17 +45,17 @@ sit in those paths), update the spec's `## Status`, start the next wave. Waiting
 
 Stop only for:
 
-- an irreversible or outward-facing action not already authorized, such as push, merge, release,
-  publish or deleting the owner's data. A dev-switch track they approved counts; temp files you made do not;
-- a dev-switch cut-over: removing a switch or an old surface needs their eye approval first;
+- an irreversible or outward-facing action not already authorized, such as release, publish, force-push
+  or deleting the owner's data (push, merge and deploy of verified work need no ask, `rules/core/owner-intent.md`).
+  A dev-switch track they approved counts; temp files you made do not;
 - something only the owner can do, such as a login;
 - a UI direction with no chosen mock: render the mocks, stop once, then build through;
 - a material change to the approved scope or approach;
 - nothing left can proceed.
 
-Anything else: take the recommended option, record it in the spec, report it at the end. Eye
-approval during the build comes once, after the last wave (eye approval in skill `kyant-ui-rules`). If an older
-spec or plan lists it between tasks, move those tasks to the end and keep building.
+Anything else: take the recommended option, record it in the spec, report it at the end. The
+owner looks at UI after it ships, not between waves (`rules/frontend.md`, Ship, then look). An older spec that
+lists an eye approval between tasks does not stop the build.
 
 A task that fails: first check what it left behind. Retry once, with the error in the brief, only if
 running it again is safe. Otherwise, or if it fails again, mark it blocked. Tasks that depend on it
@@ -74,5 +74,4 @@ skips (a mock, a video) or when the owner names the agents or criteria.
 ## 6. Report
 
 Use the output style's reply format. In `Result`, one row per task: task, model, status. Then the decisions taken,
-then what still waits for the owner, only what applies: eye approval (open the main artifact yourself),
-push, blocked tasks.
+then what still waits for the owner, only what applies: blocked tasks, and a release if one is due.
