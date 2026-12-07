@@ -1,0 +1,78 @@
+#!/usr/bin/env perl
+# repo-checks v1: commit-msg-check
+# Refuses a commit message that breaks the commit rules: a Conventional Commits header with a
+# scope, at most 72 characters, one blank line before the body, written in English.
+# Quoted text is exempt from the English check: the owner's own words kept as evidence.
+# The commit-msg hook runs it with the message file; `--codes` prints `code<TAB>detail` per
+# error (form, scope, length, blank-line, english) for scripts that count past commits.
+# This copy belongs to the repo it sits in: edit the types or the limit here.
+use strict;
+use warnings;
+use utf8;
+use Encode qw(decode FB_CROAK);
+use Unicode::Normalize qw(NFC);
+
+my $TYPES = 'feat|fix|perf|refactor|test|docs|build|ci|chore|style|revert';
+my $MAX_HEADER = 72;
+# Letters only Vietnamese uses in practice; English text never needs them.
+my $VIETNAMESE = qr/[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
+# Messages git writes itself.
+my $GENERATED = qr/^(?:Merge |Revert "|fixup! |squash! |amend! )/;
+
+# A line with its quoted spans removed: "…", “…” and '…' that is not an apostrophe.
+sub unquoted {
+    my $line = shift;
+    $line =~ s/"[^"]*"|“[^”]*”|(?<!\w)'[^']*'(?!\w)//g;
+    return $line;
+}
+
+my $codes = 0;
+if (@ARGV && $ARGV[0] eq '--codes') { $codes = 1; shift @ARGV; }
+my $file = shift or die "usage: commit-msg-check [--codes] <message-file>\n";
+open my $fh, '<:raw', $file or die "commit-msg-check: cannot read $file: $!\n";
+my $raw = do { local $/; <$fh> };
+close $fh;
+
+my $text = eval { decode('UTF-8', $raw, FB_CROAK) };
+defined $text or die "commit-msg-check: the message is not valid UTF-8\n";
+# macOS input can arrive decomposed (NFD); compose it so accents match as one letter.
+$text = NFC($text);
+$text =~ s/\r\n?/\n/g;
+# Git hands the hook the message before stripping comments and the `commit -v` diff.
+$text =~ s/^# -+ >8 -+\n.*//ms;
+my @lines = grep { !/^#/ } split /\n/, $text;
+shift @lines while @lines && $lines[0] =~ /^\s*$/;
+
+my $header = $lines[0] // '';
+exit 0 if $header =~ $GENERATED;
+# A squash merge appends ` (#N)` to the PR title.
+(my $subject = $header) =~ s/ \(#\d+\)$//;
+
+my @errors;
+if ($subject =~ /^(?:$TYPES)\([a-z0-9]+(?:[-.\/][a-z0-9]+)*\)!?: \S/) {
+    # well formed
+} elsif ($subject =~ /^(?:$TYPES)!?: \S/) {
+    push @errors, ['scope', 'add a lower-case scope: `type(scope): description`'];
+} else {
+    push @errors, ['form', 'write the header as `type(scope): description`; type is one of: '
+        . join(', ', split /\|/, $TYPES)];
+}
+my $length = length $subject;
+push @errors, ['length', "shorten the header to $MAX_HEADER characters (it has $length)"]
+    if $length > $MAX_HEADER;
+push @errors, ['blank-line', 'leave one blank line between the header and the body']
+    if @lines > 1 && $lines[1] ne '';
+if (my ($line) = grep { unquoted($_) =~ $VIETNAMESE } @lines) {
+    push @errors, ['english', "write the message in English; found: \"$line\"", $line];
+}
+
+exit 0 unless @errors;
+if ($codes) {
+    binmode STDOUT, ':encoding(UTF-8)';
+    print "$_->[0]\t" . ($_->[2] // '') . "\n" for @errors;
+    exit 1;
+}
+binmode STDERR, ':encoding(UTF-8)';
+print STDERR "commit-msg-check: \"$header\" breaks the commit rules:\n";
+print STDERR "  - $_->[1]\n" for @errors;
+exit 1;
