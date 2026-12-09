@@ -1,5 +1,10 @@
 # Workflow
 
+## Staying on the goal
+
+- Goal = session title, else the first prompt. A request off that goal while the goal still has agent work left → say in one line what is done / left, propose a new session (a short title plus a ready-to-paste first prompt carrying the context it needs) and wait. When the goal is done or only waits on the owner, take the new request here after one line naming what the goal still waits on. Never work on side fixes or ideas unasked, just name them. Why: drift leaves the first goal unfinished; a goal that only waits on the owner cannot be left unfinished (owner, 2026-12-03).
+- Fix or refactor: delete the old path. Keep a compat layer only for a named contract (public API, CLI, config, data, live prod); unsure → ask.
+
 ## When to write a spec
 
 - Write a spec only when one of these holds:
@@ -8,7 +13,8 @@
   - the work spans several sessions;
   - the user explicitly asks.
 - No plan files. The approach lives in plan mode or the chat; present it before editing when it is hard to undo.
-- On a bug, use skill `diagnosing-bugs` before fixing (not `systematic-debugging`), and scale the investigation to the bug.
+- No mandatory interview before a spec: these thresholds and Clarify before building decide, and they override any skill or plugin that forces brainstorming or plan mode on its own.
+- On a bug, use skill `diagnosing-bugs` before fixing (not `systematic-debugging`), scale the investigation to the bug, then add a regression test when one fits.
 
 ## Clarify before building
 

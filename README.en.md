@@ -6,7 +6,7 @@ How rules load in a session:
 
 ```mermaid
 flowchart TD
-    S([Claude Code session]) --> A["CLAUDE.md<br/>from templates/<br/>scope · approvals · where things go"]
+    S([Claude Code session]) --> A["CLAUDE.md<br/>from templates/<br/>map · where things go"]
     S --> O["output-styles/<br/>reply voice, length, format"]
     S --> C["rules/core/<br/>workflow — always loaded"]
     S --> T{"Which file is touched?"}
