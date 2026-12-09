@@ -48,7 +48,7 @@ The one pre-build step; it replaces the old intent, interview, grill and brainst
 
 ## Safety
 
-- Hard-to-reverse actions (delete, DB reset, deploy, migrate, material data-loss, security or ops risk): check the evidence supports that specific action, make it reversible first where cheap (backup, Trash instead of `rm`, branch), and state the recovery plan. An owner command naming the action and target is the approval (`rules/core/owner-intent.md`); otherwise present the approach and get approval before acting.
+- Hard-to-reverse actions (delete, DB reset, migrate, material data-loss, security or ops risk): check the evidence supports that specific action, make it reversible first where cheap (backup, Trash instead of `rm`, branch), and state the recovery plan. An owner command naming the action and target is the approval (`rules/core/owner-intent.md`); otherwise present the approach and get approval before acting. Deploying a commanded task whose check passed needs no ask (continuous shipping, `rules/core/owner-intent.md`); a deploy that also deletes data, resets a DB or migrates is gated by that part.
 - Before the first edit, check the working directory is the repo the task is about, and run `git status --porcelain`. Work on the current checkout and branch, leave changes outside the task untouched, and do not create a worktree just because the checkout is dirty.
 - Before killing or restarting an app or process, name it and check no other session or pane depends on it.
 
