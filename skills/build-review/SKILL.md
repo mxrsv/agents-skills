@@ -6,7 +6,7 @@ argument-hint: "<feature or plan> [model]"
 
 # Build review: can it be broken?
 
-The builder already checks its own work (the done check, the owner-runtime check and "a number shown is a number delivered" in `kyant-ui-rules`). This covers what a builder does not see in
+The builder already checks its own work (the done check, the owner-runtime check and "a number shown is a number delivered" in `rules/frontend.md`). This covers what a builder does not see in
 its own code: one run of agent `read-only-reviewer` with `effort: "xhigh"`, never the session
 that built; a model or effort the owner names wins.
 
