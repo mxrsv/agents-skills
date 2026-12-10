@@ -104,7 +104,5 @@ Capacity: {remaining}% free after overhead
 
 ## Enforcement
 
-- **ALWAYS** include token estimates with evidence
-- **ALWAYS** produce actionable, file-based recommendations
-- **PREFER** deletion over rewriting when a component adds no clear value
-- **NEVER** recommend removing components without checking if they're referenced
+- Give each token estimate with its evidence, and make every recommendation name the file it changes.
+- Prefer deleting a component that adds no clear value over rewriting it, after checking nothing references it.
