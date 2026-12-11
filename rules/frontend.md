@@ -28,7 +28,9 @@ Read this before drawing a new mock or file. Check each surface against the sect
 
 ## 3. Text
 
-- **Picture before words.** State and figures show as icon, dot, meter, ring or progress first; a word only where no icon is clear or a risk must be unmissable. Icon-only controls keep an accessible name and a tooltip.
+- **Picture before words, for state and figures.** State and figures show as icon, dot, meter, ring or progress first; a word only where no icon is clear or a risk must be unmissable. Icon-only controls keep an accessible name and a tooltip.
+- **Buttons drop their label only for icons everyone reads** (`+`, send, mic, search, close, settings). A control that changes mode, model or permission always shows icon + label, and a tooltip never stands in for that label. Why: users name an unfamiliar unlabeled icon right about a third of the time, and a tooltip needs a hover that touch does not have (owner, 2026-12-11; NN/g, UserTesting).
+- **Placeholder is a hint, never the label.** Required information (what the field is, its format, a limit) sits outside the field; the grey text inside vanishes on the first keystroke.
 - **Two text styles per card.** One prominent, one quiet; no bolded single number inside a quiet line.
 - **The figure leads.** The key number (and its unit when the unit is the point) is larger and brighter than its label.
 - **No em dash in product copy** (labels, toasts, errors, empty states, tooltips, release notes): use a period, comma, colon or parentheses. Code comments and the owner's own words are not copy.
@@ -47,13 +49,14 @@ Read this before drawing a new mock or file. Check each surface against the sect
 - **No AI-sparkle icon, no native tooltip.** Pick an icon for the action itself (a bot for agent work, a shield for an automatic mode), not `Sparkles` / `sparkles` / `auto_awesome`. Tooltips use the repo's styled component, never the native `title` attribute (except as the accessible name of `iframe`, `embed`).
 - **Icons stand alone.** No permanent box or border around an icon; a small soft background only on hover of that icon; no stacked hover layers.
 - **No focus ring** on buttons, rows and items; keyboard focus looks like hover. Only text inputs get a soft ring. Why: agents style `:focus`, so a ring flashes on every mouse click.
-- **Every interactive element shows it:** pointer cursor, hover, active, disabled, loading when async. The hit area is the whole row. Charts show a tooltip on hover.
+- **Every interactive element shows it:** pointer cursor, hover, active, disabled, loading when async. The hit area is the whole row and never smaller than 24×24px, even around a smaller icon (WCAG 2.2, 2.5.8). Charts show a tooltip on hover.
 - **Decoration needs a job.** A border, frame, picture, button or label with no job is removed; remaining borders are faint and consistent.
 
 ## 6. Emphasis and layout
 
 - **Active and primary are obvious; secondary stays quiet.** The active item and the primary action are found at a glance; cancel, secondary actions and inactive items never compete.
 - **Layout does not move.** Regions have fixed or bounded sizes. Changing data, a long or short name, a warning, a reorder or a smaller window never shifts or overflows the layout. Transient messages go in a toast.
+- **A narrow toolbar overflows by priority.** When a toolbar runs out of room, the least important controls move into a `…` menu first; the primary action (send, save) never does. Measure the toolbar's own container, not the window. (owner, 2026-12-11; SAP Fiori, Apple HIG)
 - **Buttons stay put; they switch state.** A button whose action is sometimes unavailable keeps its place and goes disabled (with a tooltip saying why), then active; it does not appear and disappear. Why: a button that comes and goes moves its neighbours and leaves the user hunting for it. A press on a disabled button whose reason has a fix (a missing permission or licence) or is a wait on other work shows a toast naming the reason with the one action (`Grant Full Disk Access`, `Upgrade`, `Stop`); any other disabled button explains itself by tooltip only, so a dead press is never silent where something can be done and never noisy where nothing can. Escape: a per-row action that applies to only a few rows of a list (one row's `Update`) shows on those rows only; a control for a feature the device lacks entirely is absent. Doc only: nothing checks it.
 - **Every state exists.** Each async element or list has pending (on the control that started it), empty, error, hover and done.
 - **An empty screen has one next step.** When a pane has no data yet, its one primary action sits centered in that content pane (not the window), with one line saying what it creates. The same action also lives in its fixed home (toolbar or header) in every state; once data exists, the centered copy is gone and the pane shows content. Why: an empty screen has one thing to do, and a centered button over real data hides it. Doc only: nothing checks it.
@@ -70,7 +73,7 @@ Read this before drawing a new mock or file. Check each surface against the sect
 ## 8. Data and motion
 
 - **Form follows the question.** Choose each element's display from the question it answers; cards on one screen need not share one label + bar + number form.
-- **Numbers come with a shape** (meter, ring or bar); the exact value can live in the tooltip.
+- **Numbers come with a shape** (meter, ring or bar); the exact value can live in the tooltip, the meter itself stays visible (context used, quota). Hiding the whole meter behind a hover reads as the feature being gone.
 - **A number shown is a number delivered.** A figure on a button or label comes from the same source as the real outcome, in the right direction (used vs remaining, promised vs actual), checked against real data, not a mock. Before a release, compare shipped features with the build.
 - **Little, purposeful motion.** Smooth transitions, count-ups, filling bars; at most one big moment per surface; nothing loops while idle; no scroll-bound effect (pin, scrub, parallax) unless asked.
 
