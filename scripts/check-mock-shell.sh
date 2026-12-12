@@ -4,7 +4,9 @@
 #      2 = templates/mock-shell.html (thanh trên). Số lạ → lỗi.
 #   2. Các khối SHELL (CSS, khung HTML, JS) giống hệt template cùng phiên bản; mock chỉ được sửa hai khối MOCK.
 #   3. CSS của mock không đụng tới selector của khung.
-#   4. Phiên bản 2: chạy scripts/check-mock-render.mjs, kiểm khai báo MOCK và render MỌI tổ hợp trục trong Node
+#   4. Phiên bản 2: chạy scripts/check-mock-render.mjs (gồm trường replaces: giữ/bỏ chức năng của màn cũ)
+#      và scripts/check-mock-css.mjs (hex, bo góc gõ tay, khoảng cách ngoài thang, màu nhấn tô vùng lớn);
+#      render: kiểm khai báo MOCK và render MỌI tổ hợp trục trong Node
 #      (bắt render lỗi, stage rỗng, undefined/NaN, emoji, em dash, preset sai, notShown thiếu hành vi).
 # Không kiểm: bố cục, fit, CSS trong trình duyệt — mở trang (hoặc chụp bằng ?capture=1) để xem.
 # Chạy: bash ~/.claude/scripts/check-mock-shell.sh path/to/mock.html   (exit 1 nếu lệch, 2 nếu gọi sai)
@@ -57,5 +59,6 @@ for f in "$@"; do
   extra=""
   [ "$(cd "$(dirname "$f")" && pwd)/$(basename "$f")" = "$template" ] && extra="--allow-demo"
   node "$DIR/scripts/check-mock-render.mjs" "$f" $extra || bad=1
+  [ -n "$extra" ] || node "$DIR/scripts/check-mock-css.mjs" "$f" || bad=1
 done
 exit $bad

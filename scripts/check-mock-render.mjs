@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // check-mock-render.mjs <mock.html> [--allow-demo]
 // Shell v2 mock: validates the MOCK declaration and renders EVERY combination of its axes in a stub stage.
-// Fails on: bad declaration, a render that throws, an empty stage, "undefined" / "NaN" / "[object Object]",
+// Fails on: bad declaration (including a missing `replaces`), a render that throws, an empty stage, "undefined" / "NaN" / "[object Object]",
 // an emoji or em dash in the rendered text, or a render that mutates S.
 // Does not run in a browser: layout, fit and CSS are not covered. Open the page to see those.
 import { readFileSync } from 'node:fs';
@@ -59,6 +59,16 @@ if (!Array.isArray(MOCK.notShown) || !MOCK.notShown.length) fail('notShown trố
 else MOCK.notShown.forEach(t => { if (!isStr(t) || !t.includes('→')) fail(`notShown cần "điều chưa vẽ → hành vi dự kiến": ${String(t).slice(0, 60)}`); });
 if (MOCK.reference != null && !(isStr(MOCK.reference.src) && isStr(MOCK.reference.keep))) fail('reference cần { src, keep }');
 if (typeof MOCK.render !== 'function') fail('render không phải hàm');
+// replaces: null for a new surface, or the existing screen this mock replaces and what happens to each of its controls.
+// Why: a redesign that silently dropped settings (2026-12-12 Settings mock) only surfaced in a later review.
+if (MOCK.replaces === undefined) fail('replaces thiếu: null nếu là màn mới, hoặc { screen, kept: [...], dropped: [...] } nếu thay màn đang có');
+else if (MOCK.replaces !== null) {
+  const r = MOCK.replaces;
+  if (!isStr(r.screen)) fail('replaces.screen thiếu: màn hoặc file đang có mà mock thay');
+  if (!Array.isArray(r.kept) || !r.kept.length || !r.kept.every(isStr)) fail('replaces.kept cần liệt kê mọi control/chức năng của màn cũ được giữ (ở đâu trong mock)');
+  if (!Array.isArray(r.dropped)) fail('replaces.dropped cần là mảng ([] nếu không bỏ gì)');
+  else r.dropped.forEach(t => { if (!isStr(t) || !/→\s*(owner OK|chủ OK|hỏi|asked)/i.test(t)) fail(`replaces.dropped cần "chức năng → owner OK YYYY-MM-DD" hoặc "→ hỏi": ${String(t).slice(0, 60)}`); });
+}
 const glanceOk = g => Array.isArray(g) && g.length === 2 && g.every(isStr);
 if (typeof MOCK.firstGlance !== 'function' && !glanceOk(MOCK.firstGlance)) fail('firstGlance cần [điều mắt thấy đầu tiên, thứ hai] hoặc hàm (S) => [..]');
 

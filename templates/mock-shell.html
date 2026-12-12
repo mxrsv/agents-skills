@@ -19,6 +19,8 @@
     main:        optional, keys shown as button groups in the bar (default: first four short axes).
     presets:     [name, { key: value }]. The FIRST is the recommendation and names every axis.
     reference:   null, or { src: 'path-or-url', keep: 'the one feature carried from it' }.
+    replaces:    null for a new surface; for a redesign { screen, kept: [...], dropped: [...] } listing every control of
+                 the old screen. A dropped entry needs "→ owner OK YYYY-MM-DD" or "→ hỏi" (asked, waiting).
     firstGlance: [first, second] or (S) => [first, second]: what the eye must hit first and second.
     notShown:    ['what is not drawn → what the build will do there'] (the arrow is required).
     render:      (S, stage) draws the stage from S (S also holds `size`). S is never mutated.
@@ -164,6 +166,7 @@ const MOCK = {
     ['Worst case', { layout: 'b', data: 'long', state: 'error' }],
   ],
   reference: null,
+  replaces: null, // or { screen: 'path or screen name', kept: ['control → where it lives now'], dropped: ['control → owner OK YYYY-MM-DD'] }
   firstGlance: S => S.data === 'empty' ? ['Lời mời Add Project ở giữa', 'Dòng mô tả bên trên']
     : ['Con số reclaimable lớn ở đầu', 'Nút Add Project ở góc phải'],
   notShown: ['Đang quét sâu → thanh tiến trình chung của app', 'Chuột phải trên dòng → menu ngữ cảnh chung', 'Phím tắt → bảng phím tắt chung'],

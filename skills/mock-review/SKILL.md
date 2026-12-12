@@ -19,6 +19,7 @@ seven lines.
 | Lean | always | What has no job, or repeats its neighbour? |
 | Bad data | always | Empty, loading, error, long text: drawn, or declared in `notShown` with the intended behaviour? |
 | Consistency | always | Which blocks, words and meanings does the app already have, and where does the mock invent a second one? |
+| Inventory | the mock replaces an existing screen | List every control and behaviour of the old screen from its code (not its screenshot) and match each to `replaces.kept` or `replaces.dropped`. A control in neither list, or dropped without the owner's OK, is BLOCKING. |
 | Decisions | always | Which lines are the owner's quoted approvals, and which are inference? |
 | Numbers | a figure is shown | Meaning, source and direction against the real samples; without samples, unverified ("a number shown is a number delivered" in `rules/frontend.md`). |
 | Safety | an action changes or runs something | Targets, defaults, consent and recovery, against what the engine can do. |
