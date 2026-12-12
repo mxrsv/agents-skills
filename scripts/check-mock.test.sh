@@ -127,6 +127,58 @@ else
   expect "new screen missing a spec requirement fails"     fail "not covered: requirement: The list shows every project" "$(node "$D/mock-gate.mjs" "$W/ns_req.html" --no-model --sizes regular --themes dark --spec "$W/ns-spec.md" 2>&1)"
   mock ns_ok "$NS_CSS" "null, siblings: ['projects'], covers: [['every project folder','data=many','.row'],$ALLC]"
   expect "new screen with every requirement and state covered passes" pass "" "$(node "$D/mock-gate.mjs" "$W/ns_ok.html" --no-model --sizes regular --themes dark --spec "$W/ns-spec.md" 2>&1)"
+
+  # Incremental gate: a stand-in model (logs each call, answers every pair; FAKE_WORSE lists pairs judged worse)
+  # on a two-screen redesign mock (layout=a → p1, layout=b → p2 at dark × regular).
+  cat > "$W/fake-agy.mjs" <<'JS'
+#!/usr/bin/env node
+import { appendFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+if (args[0] === 'models') process.exit(0); // the sign-in probe, not a judgement
+const prompt = args[args.indexOf('-p') + 1] || '';
+const ids = [...prompt.matchAll(/^- (p\d+) \(/gm)].map((m) => m[1]);
+const worse = new Set((process.env.FAKE_WORSE || '').split(',').filter(Boolean));
+appendFileSync(process.env.FAKE_AGY_LOG, `${ids.join(',')}\n`);
+const axes = { grouping: 'same', ownership: 'same', hierarchy: 'same', finish: 'same' };
+const pairs = ids.map((id) => (worse.has(id)
+  ? { id, verdict: 'worse', axes: { ...axes, finish: 'worse' }, evidence: [{ axis: 'finish', direction: 'worse', severity: 'major', before: 'aligned description lines', after: 'description lines out of line' }] }
+  : { id, verdict: 'same', axes, evidence: [] }));
+process.stdout.write(JSON.stringify({ structured_output: { pairs } }));
+JS
+  chmod +x "$W/fake-agy.mjs"
+  INC="$W/inc"; mkdir -p "$INC/before"
+  for o in old-a old-b; do printf 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGNkYPjPQApgIkn1qIahqgEAP8kBH2mRjpgAAAAASUVORK5CYII=' | base64 -d > "$INC/before/$o-dark-regular.png"; done
+  REP="{ screen: 'x', departsFrom: 'two layouts replace one long page of sections', map: { 'layout=a': ['old-a'], 'layout=b': ['old-b'] }, kept: ['x → y'], dropped: [] }"
+  mock inc "$WIN" "$REP"; mv "$W/inc.html" "$INC/index.html"
+  edit_css() { node -e 'const fs=require("fs");const f=process.argv[1];fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace("</style>",process.argv[2]+"\n</style>"))' "$INC/index.html" "$1"; }
+  rungate() { FAKE_AGY_LOG="$INC/calls.log" AGY_BIN="$W/fake-agy.mjs" node "$D/mock-gate.mjs" "$INC/index.html" --themes dark --sizes regular "$@" 2>&1; }
+  calls() { wc -l < "$INC/calls.log" | tr -d ' '; }
+  rungate >/dev/null; c0=$(calls)
+  out=$(rungate)
+  expect "incremental (a): unchanged mock re-run makes no model call" has "2 cached, 0 judged, 0 model call(s)" "$out"
+  [ "$(calls)" = "$c0" ] && { pass=$((pass+1)); echo "PASS: ... and the stand-in model was not started"; } || { fail=$((fail+1)); echo "FAIL: model started on an unchanged mock"; }
+  expect "incremental (a): same verdict"                            has "✅ gate same" "$out"
+  edit_css '#stage .lay-b h3{letter-spacing:2px}'
+  out=$(rungate)
+  expect "incremental (b): CSS change on one screen re-judges only it" has "1 cached, 1 judged, 1 model call(s)" "$out"
+  expect "incremental (b): ... and the model saw only that screen's pair" has "p2" "$(tail -1 "$INC/calls.log")"
+  out=$(FAKE_WORSE=p2 rungate --full)
+  expect "incremental: --full re-judges every pair"              has "0 cached, 2 judged, 2 model call(s) (full run: --full)" "$out"
+  out=$(rungate)
+  expect "incremental (d): a cached worse pair keeps the mock worse" fail "❌ gate worse" "$out"
+  expect "incremental (d): ... from cache"                          has "worse   cached layout=b" "$out"
+  bash "$D/mock-stamp.sh" "$INC/index.html" >/dev/null
+  expect "incremental (d): a cached worse pair still blocks open-in-browser.sh" fail "gate verdict worse" "$(bash "$D/open-in-browser.sh" "$INC/index.html" 2>&1)"
+  FAKE_WORSE=p1,p2 rungate --full >/dev/null
+  edit_css '#stage .lay-a h3{letter-spacing:2px}'
+  out=$(rungate)
+  expect "incremental (e): the fixed screen is re-judged"           has "same    judged layout=a" "$out"
+  expect "incremental (e): the unchanged bad screen stays worse from cache" has "worse   cached layout=b" "$out"
+  expect "incremental (e): the mock stays worse"                    fail "❌ gate worse" "$out"
+  expect "incremental (e): only the fixed screen went to the model" has "p1" "$(tail -1 "$INC/calls.log")"
+  sed 's/^Judge every pair on these four axes/Judge each pair on these four axes/' "$D/mock-gate-brief.md" > "$W/brief-edit.md"
+  out=$(rungate --brief "$W/brief-edit.md")
+  expect "incremental (c): a brief edit re-judges every pair"       has "0 cached, 2 judged, 2 model call(s) (full run: brief changed)" "$out"
 fi
 
 # ---- fixture tests: the 2026-12-12 incident (must fail) and approved mocks (must pass the gate) ----

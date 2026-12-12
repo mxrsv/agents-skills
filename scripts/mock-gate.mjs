@@ -24,8 +24,13 @@
 // sibling images: <mockdir>/siblings/<name>-<theme>-<size>.png (the repo capture tool).
 // Every image is copied and email-masked with Vision OCR before it leaves the machine; without OCR the gate
 // refuses to send. --no-model runs only the measured parts (coverage, clipping).
+// Incremental: each pair's key (sha256 of the AFTER and BEFORE/sibling image bytes, the brief, the shared context,
+// the pair's clipping and the model id) is stored in gate.json; a later run reuses every pair whose key matches and
+// sends only changed pairs, still grouped by screen; nothing changed → no model call. A changed brief, context or
+// model, or --full, re-judges every pair. --brief <file> uses another brief (tests).
 // Exit: 0 better, same or fits; 1 worse, differs or coverage missing; 2 setup error or the owner must name a reference.
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -37,7 +42,7 @@ const run = promisify(execFile);
 const argv = process.argv.slice(2);
 const flags = {}; const pos = [];
 for (let i = 0; i < argv.length; i += 1) {
-  if (argv[i] === '--no-model') { flags['no-model'] = true; continue; }
+  if (argv[i] === '--no-model' || argv[i] === '--full') { flags[argv[i].slice(2)] = true; continue; }
   if (argv[i].startsWith('--')) { flags[argv[i].slice(2)] = argv[i + 1]; i += 1; } else pos.push(argv[i]);
 }
 const die = (m) => { console.error(`❌ ${m}`); process.exit(2); };
@@ -52,15 +57,6 @@ const family = (m) => (/claude|opus|sonnet|haiku|fable/i.test(m) ? 'claude' : /g
 if (live && family(model) === family(drawnBy)) die(`gate model ${model} is the same family as the drawer (${drawnBy}); use a different model`);
 const agy = flags.agy || process.env.AGY_BIN || join(homedir(), '.gemini', 'bin', 'agy');
 if (live && !existsSync(agy)) die(`Antigravity CLI not found at ${agy} (set AGY_BIN)`);
-// `agy -p` on a signed-out CLI opens Google sign-in in the browser on every call; `agy models` only exits
-// with "Please sign in", so check it first and stop instead of looping the OAuth page.
-if (live) {
-  const signedOut = await promisify(execFile)(agy, ['models'], { timeout: 30000 }).then(
-    () => false,
-    (e) => /please sign in|not signed in|authentication required/i.test(`${e.stderr || ''}${e.stdout || ''}`),
-  );
-  if (signedOut) die('Antigravity CLI is signed out: run `agy` once in a terminal to sign in, or set MOCK_GATE_LIVE=0');
-}
 const themes = (flags.themes || 'dark,light').split(',');
 const sizes = (flags.sizes || 'regular,compact').split(',');
 for (const s of sizes) if (!SIZES[s]) die(`unknown size ${s}`);
@@ -125,7 +121,8 @@ if (isNew) {
   }
 }
 
-// AFTER shots with measured clipping, then mask every image into the work folder.
+// AFTER shots with measured clipping. Images are hashed here and masked later, only for pairs sent to the model.
+const sha = (x) => createHash('sha256').update(x).digest('hex');
 let n = 0;
 for (const sc of screens) for (const p of sc.pairs) {
   n += 1;
@@ -134,18 +131,21 @@ for (const sc of screens) for (const p of sc.pairs) {
   p.clipped = (await checkPage(page, '#stage')).clipped;
   await maskEmailsInPage(page);
   if (!live) continue;
-  const raw = join(work, `${p.id}-after.raw.png`);
-  await page.locator('#stage').screenshot({ path: raw });
+  p.raw = join(work, `${p.id}-after.raw.png`);
+  await page.locator('#stage').screenshot({ path: p.raw, animations: 'disabled', caret: 'hide' });
+  p.afterSha = sha(readFileSync(p.raw));
+  p.beforeShas = p.before.map((b) => sha(readFileSync(b)));
+}
+await browser.close();
+function maskPair(p) {
   p.afterFile = `${p.id}-after.png`;
-  p.masked = maskImage(raw, join(work, p.afterFile));
-  rmSync(raw);
+  p.masked = maskImage(p.raw, join(work, p.afterFile));
   p.beforeFiles = p.before.map((b, i) => {
     const name = `${p.id}-${isNew ? 'sibling' : 'before'}-${p.olds[i]}.png`;
     p.masked += maskImage(b, join(work, name));
     return name;
   });
 }
-await browser.close();
 
 const AXES = isNew ? ['density', 'tiers', 'spacing', 'grouping'] : ['grouping', 'ownership', 'hierarchy', 'finish'];
 const VERDICTS = isNew ? ['fits', 'differs'] : ['better', 'same', 'worse'];
@@ -170,12 +170,34 @@ for (const k of mock.replaces?.kept || []) approved.push(`Kept or moved: ${k}`);
 let designFile = flags.design ? resolve(flags.design) : null;
 for (let d = dir; !designFile && d !== dirname(d); d = dirname(d)) if (existsSync(join(d, 'DESIGN.md'))) designFile = join(d, 'DESIGN.md');
 const design = designFile ? readFileSync(designFile, 'utf8') : 'None given.';
-const brief = readFileSync(join(HERE, isNew ? 'mock-gate-fit-brief.md' : 'mock-gate-brief.md'), 'utf8')
+const briefFile = flags.brief ? resolve(flags.brief) : join(HERE, isNew ? 'mock-gate-fit-brief.md' : 'mock-gate-brief.md');
+const briefText = readFileSync(briefFile, 'utf8');
+const brief = briefText
   .replace('{{APPROVED}}', approved.length ? approved.map((a) => `- ${a}`).join('\n') : '- None.')
   .replace('{{DESIGN}}', design);
+// Cache (incremental gate): a pair is judged again only when its key changes. The key covers everything the model
+// sees for that pair: both images' bytes, the brief, the shared context (approved changes, DESIGN.md, schema, mode),
+// the pair's measured clipping and the model id. Exact keys only.
+const briefSha = sha(briefText);
+const contextSha = sha(JSON.stringify({ mode: isNew ? 'new-screen' : 'redesign', approved, design, schema }));
+const outFile = resolve(flags.out || join(dir, 'gate.json'));
+let prev = null;
+try { prev = existsSync(outFile) ? JSON.parse(readFileSync(outFile, 'utf8')) : null; } catch { prev = null; }
+const prevPairs = new Map((prev?.pairs || []).filter((x) => x.key).map((x) => [`${x.state}|${x.theme}|${x.size}`, x]));
+const fullReason = flags.full ? '--full' : !prev ? 'no earlier gate.json' : prev.briefSha !== briefSha ? 'brief changed'
+  : prev.contextSha !== contextSha ? 'shared context changed' : prev.model !== model ? 'model changed' : null;
+for (const sc of screens) for (const p of sc.pairs) {
+  if (!live) continue;
+  p.key = sha(JSON.stringify({ after: p.afterSha, before: p.beforeShas, briefSha, contextSha, clipped: p.clipped, model }));
+  const old = prevPairs.get(`${p.state}|${p.theme}|${p.size}`);
+  p.cached = !fullReason && old?.key === p.key ? old : null;
+  if (!p.cached) maskPair(p);
+}
 const clipLine = (p) => (p.clipped.length ? p.clipped.map((c) => `${c.kind} "${c.text}" cut ${c.cut}px`).join('; ') : 'none');
 
 async function judge(sc) {
+  if (!sc.pairs.length) return { byId: new Map() };
+  modelCalls += 1;
   const [A, B] = isNew ? ['SIBLING', 'MOCK'] : ['BEFORE', 'AFTER'];
   const list = sc.pairs.map((p) => `- ${p.id} (${p.theme}, ${p.size}): ${A} ${p.beforeFiles.join(' + ')}; ${B} ${p.afterFile}; clipped in ${B}: ${clipLine(p)}`).join('\n');
   const prompt = brief.replace('{{PAIRS}}', `Images are in ${work}.\n${list}`);
@@ -196,10 +218,13 @@ async function judge(sc) {
   throw new Error(`model call failed for ${sc.state}: ${last}`);
 }
 
+// Only changed pairs go to the model, still one call per screen.
 let results = [];
+let modelCalls = 0;
 if (live) {
-  try { results = await Promise.all(screens.map(judge)); } catch (e) { cleanup(); die(e.message); }
+  try { results = await Promise.all(screens.map((sc) => judge({ ...sc, pairs: sc.pairs.filter((p) => !p.cached) }))); } catch (e) { cleanup(); die(e.message); }
 }
+const judgedAt = new Date().toISOString();
 
 // The script, not the model, applies the rule: only findings that describe both images count.
 // Redesign: a pair is worse when its major worse findings outnumber its major better ones.
@@ -207,7 +232,7 @@ if (live) {
 const has = (s) => typeof s === 'string' && s.trim().length > 3;
 const pairsOut = [];
 screens.forEach((sc, i) => sc.pairs.forEach((p) => {
-  const a = live ? results[i].byId.get(p.id) : null;
+  const a = p.cached || (live ? results[i].byId.get(p.id) : null);
   const ev = (a?.evidence || []).filter((e) => has(e[SIDES[0]]) && has(e[SIDES[1]]));
   let verdict = null;
   if (a && isNew) verdict = ev.some((e) => e.severity === 'major') ? 'differs' : 'fits';
@@ -215,7 +240,9 @@ screens.forEach((sc, i) => sc.pairs.forEach((p) => {
     const net = ev.filter((e) => e.direction === 'worse' && e.severity === 'major').length - ev.filter((e) => e.direction === 'better' && e.severity === 'major').length;
     verdict = net > 0 ? 'worse' : net < 0 ? 'better' : 'same';
   }
-  pairsOut.push({ state: p.state, [isNew ? 'siblings' : 'before']: p.olds, theme: p.theme, size: p.size, verdict, modelVerdict: a?.verdict, axes: a?.axes, evidence: ev, clipped: p.clipped, masked: p.masked });
+  pairsOut.push({ state: p.state, [isNew ? 'siblings' : 'before']: p.olds, theme: p.theme, size: p.size, verdict,
+    modelVerdict: p.cached ? p.cached.modelVerdict : a?.verdict, axes: a?.axes, evidence: ev, clipped: p.clipped,
+    ...(live ? { key: p.key, cached: !!p.cached, judgedAt: p.cached ? p.cached.judgedAt : judgedAt, masked: p.cached ? p.cached.masked : p.masked } : {}) });
 }));
 const covered = !coverage.missing.length && !coverage.undrawn.length;
 let verdict;
@@ -223,20 +250,21 @@ if (!live) verdict = isNew && !covered ? 'differs' : 'unjudged';
 else if (isNew) verdict = !covered || pairsOut.some((p) => p.verdict === 'differs') ? 'differs' : 'fits';
 else verdict = pairsOut.some((p) => p.verdict === 'worse') ? 'worse' : pairsOut.filter((p) => p.verdict === 'better').length * 2 >= pairsOut.length ? 'better' : 'same';
 const seconds = Math.round((Date.now() - started) / 1000);
+const cachedN = pairsOut.filter((p) => p.cached).length;
 const report = { mock: basename(file), hash: mockHash(file), mode: isNew ? 'new-screen' : 'redesign', verdict, model: live ? model : null, drawnBy,
-  brief: isNew ? 'mock-gate-fit-brief.md' : 'mock-gate-brief.md', approved: approved.length, design: designFile ? `${basename(dirname(designFile))}/DESIGN.md` : null,
+  brief: basename(briefFile), briefSha, contextSha, modelCalls, cachedPairs: cachedN, fullRun: fullReason, approved: approved.length, design: designFile ? `${basename(dirname(designFile))}/DESIGN.md` : null,
   ...(isNew ? { coverage, reference: reference ? mock.reference.name : null } : {}), ranAt: new Date().toISOString(), seconds, pairs: pairsOut };
-const outFile = resolve(flags.out || join(dir, 'gate.json'));
 if (live) writeFileSync(outFile, `${JSON.stringify(report, null, 1)}\n`);
 cleanup();
 
 const bad = ['worse', 'differs'].includes(verdict);
 console.log(`${bad ? '❌' : '✅'} gate ${verdict} (${isNew ? 'new screen' : 'redesign'}, ${live ? model : 'no model'}, ${pairsOut.length} pairs, ${seconds}s)${live ? ` → ${outFile}` : ''}`);
+if (live) console.log(`   ${cachedN} cached, ${pairsOut.length - cachedN} judged, ${modelCalls} model call(s)${fullReason ? ` (full run: ${fullReason})` : ''}`);
 for (const m of coverage.missing) console.log(`   - not covered: ${m}`);
 for (const m of coverage.undrawn) console.log(`   - covered but not drawn: ${m}`);
 for (const p of pairsOut) {
   const clip = p.clipped.length ? ` · clipped: ${p.clipped.map((c) => `"${c.text.slice(0, 30)}"`).join(', ')}` : '';
-  console.log(`   ${String(p.verdict ?? '-').padEnd(7)} ${p.state} vs ${(p.before || p.siblings).join('+')} · ${p.theme} ${p.size}${clip}`);
+  console.log(`   ${String(p.verdict ?? '-').padEnd(7)} ${p.cached ? 'cached ' : live ? 'judged ' : ''}${p.state} vs ${(p.before || p.siblings).join('+')} · ${p.theme} ${p.size}${clip}`);
   for (const e of p.evidence.filter((x) => x.severity === 'major' && (isNew || x.direction === 'worse')).slice(0, 3))
     console.log(`      - ${e.axis}: ${SIDES[0].toUpperCase()} ${e[SIDES[0]].slice(0, 110)} | ${SIDES[1].toUpperCase()} ${e[SIDES[1]].slice(0, 110)}`);
 }
