@@ -67,6 +67,18 @@ else if (MOCK.replaces !== null) {
   if (!isStr(r.screen)) fail('replaces.screen thiếu: màn hoặc file đang có mà mock thay');
   if (!Array.isArray(r.kept) || !r.kept.length || !r.kept.every(isStr)) fail('replaces.kept cần liệt kê mọi control/chức năng của màn cũ được giữ (ở đâu trong mock)');
   if (!Array.isArray(r.dropped)) fail('replaces.dropped cần là mảng ([] nếu không bỏ gì)');
+  // departsFrom: how the new direction differs from the old layout (structure, not colour). Why: the
+  // 2026-12-12 Settings mock kept the old frame and only restyled it; nobody had to say what changed.
+  if (!isStr(r.departsFrom) || r.departsFrom.trim().split(/\s+/).length < 6)
+    fail('replaces.departsFrom missing: one sentence (6+ words) on how the layout departs from the old screen (structure, steps or grouping, not colour)');
+  // map: mock state → old screens it replaces, used by mock-inventory.mjs and mock-gate.mjs.
+  if (r.map !== undefined) {
+    if (!r.map || typeof r.map !== 'object' || Array.isArray(r.map)) fail('replaces.map must be { "axis=value": ["old screen", ...] }');
+    else for (const [q, olds] of Object.entries(r.map)) {
+      if (!Array.isArray(olds) || !olds.length || !olds.every(isStr)) fail(`replaces.map["${q}"] must list old screen names`);
+      for (const [k, v] of new URLSearchParams(q)) if (!valid(k, v)) fail(`replaces.map key "${q}": ${k}=${v} is not an axis value`);
+    }
+  }
   else r.dropped.forEach(t => { if (!isStr(t) || !/→\s*(owner OK|chủ OK|hỏi|asked)/i.test(t)) fail(`replaces.dropped cần "chức năng → owner OK YYYY-MM-DD" hoặc "→ hỏi": ${String(t).slice(0, 60)}`); });
 }
 const glanceOk = g => Array.isArray(g) && g.length === 2 && g.every(isStr);

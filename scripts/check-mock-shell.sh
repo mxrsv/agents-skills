@@ -8,6 +8,8 @@
 #      và scripts/check-mock-css.mjs (hex, bo góc gõ tay, khoảng cách ngoài thang, màu nhấn tô vùng lớn);
 #      render: kiểm khai báo MOCK và render MỌI tổ hợp trục trong Node
 #      (bắt render lỗi, stage rỗng, undefined/NaN, emoji, em dash, preset sai, notShown thiếu hành vi).
+#   5. v2 redesigns (replaces not null): scripts/mock-inventory.mjs check compares the old screen's controls and
+#      displayed info (inventory-old.json next to the mock) with the mock; anything missing and not in replaces.dropped fails.
 # Không kiểm: bố cục, fit, CSS trong trình duyệt — mở trang (hoặc chụp bằng ?capture=1) để xem.
 # Chạy: bash ~/.claude/scripts/check-mock-shell.sh path/to/mock.html   (exit 1 nếu lệch, 2 nếu gọi sai)
 set -u
@@ -60,5 +62,8 @@ for f in "$@"; do
   [ "$(cd "$(dirname "$f")" && pwd)/$(basename "$f")" = "$template" ] && extra="--allow-demo"
   node "$DIR/scripts/check-mock-render.mjs" "$f" $extra || bad=1
   [ -n "$extra" ] || node "$DIR/scripts/check-mock-css.mjs" "$f" || bad=1
+  if [ -z "$extra" ] && node --input-type=module -e 'import { readMock } from "'"$DIR"'/scripts/mock-lib.mjs"; process.exit(readMock(process.argv[1]).replaces ? 0 : 1)' "$f" 2>/dev/null; then
+    node "$DIR/scripts/mock-inventory.mjs" check "$f" || bad=1
+  fi
 done
 exit $bad

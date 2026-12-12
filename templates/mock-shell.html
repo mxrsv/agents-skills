@@ -19,8 +19,11 @@
     main:        optional, keys shown as button groups in the bar (default: first four short axes).
     presets:     [name, { key: value }]. The FIRST is the recommendation and names every axis.
     reference:   null, or { src: 'path-or-url', keep: 'the one feature carried from it' }.
-    replaces:    null for a new surface; for a redesign { screen, kept: [...], dropped: [...] } listing every control of
-                 the old screen. A dropped entry needs "→ owner OK YYYY-MM-DD" or "→ hỏi" (asked, waiting).
+    replaces:    null for a new surface; for a redesign { screen, departsFrom, map, kept: [...], dropped: [...] } listing
+                 every control of the old screen. A dropped entry needs "→ owner OK YYYY-MM-DD" or "→ hỏi" (asked, waiting).
+                 departsFrom: one sentence on how the layout departs from the old screen (structure, not colour).
+                 map: { "axis=value": ["old screen", ...] } pairs mock states with Before captures, for
+                 scripts/mock-inventory.mjs and scripts/mock-gate.mjs.
     firstGlance: [first, second] or (S) => [first, second]: what the eye must hit first and second.
     notShown:    ['what is not drawn → what the build will do there'] (the arrow is required).
     render:      (S, stage) draws the stage from S (S also holds `size`). S is never mutated.
@@ -166,7 +169,7 @@ const MOCK = {
     ['Worst case', { layout: 'b', data: 'long', state: 'error' }],
   ],
   reference: null,
-  replaces: null, // or { screen: 'path or screen name', kept: ['control → where it lives now'], dropped: ['control → owner OK YYYY-MM-DD'] }
+  replaces: null, // or { screen: 'name', departsFrom: 'how the layout differs', map: { 'page=x': ['old-screen'] }, kept: ['control → where now'], dropped: ['control → owner OK YYYY-MM-DD'] }
   firstGlance: S => S.data === 'empty' ? ['Lời mời Add Project ở giữa', 'Dòng mô tả bên trên']
     : ['Con số reclaimable lớn ở đầu', 'Nút Add Project ở góc phải'],
   notShown: ['Đang quét sâu → thanh tiến trình chung của app', 'Chuột phải trên dòng → menu ngữ cảnh chung', 'Phím tắt → bảng phím tắt chung'],

@@ -5,6 +5,8 @@
 //   hex  — a hex or rgb()/hsl() colour outside a custom property definition (--name: …). Read a token instead.
 //   radius — a border-radius in px/rem that is not 0, a var(), or a calc() of a var(). Use the radius scale.
 //   space — padding/margin/gap/inset px values off the spacing scale.
+//   size — a hand-typed px/rem/em width or height (also min-/max-, flex-basis) above 2px. Use a size token
+//          (control, icon, row, window), a calc() of one, a percentage or let the content size it.
 //   accent — an accent token as the background of a large region (row, card, panel, section, page, tile, list,
 //            banner, header, hero, bar). Accent marks one action, the selection and focus only.
 // Spacing scale: 0 1 2 4 8 12 16 24 32 48 64 by default (1-2px = border compensation, optical nudges);
@@ -68,6 +70,12 @@ for (let i = 0; i < lines.length; i += 1) {
         const vals = [...value.replace(/var\([^)]*\)/g, '').matchAll(/(-?\d+(?:\.\d+)?)px/g)].map((x) => String(Math.abs(Number(x[1]))));
         const off = vals.filter((v) => !SPACE.has(v));
         if (off.length) errors.push(`space ${where} (ngoài thang khoảng cách: ${off.join(', ')}px)`);
+      }
+      // Why: the 2026-12-12 Settings mock clipped text at the compact size behind typed widths.
+      if (/^((min|max)-)?(width|height)$|^flex-basis$|^(inline|block)-size$/.test(prop)) {
+        const bad = value.replace(/calc\([^)]*var\([^)]*\)[^)]*\)|var\([^)]*\)/g, '').match(/(?<![\w.-])(\d+(?:\.\d+)?)(px|rem|em)\b/g);
+        const off = (bad || []).filter((x) => !(/px$/.test(x) && parseFloat(x) <= 2));
+        if (off.length) errors.push(`size  ${where} (hand-typed size: ${off.join(', ')}; use a size token or let the content size it)`);
       }
       if (/^background(-color)?$/.test(prop) && ACCENT.test(value) && LARGE.test(selector))
         errors.push(`accent ${where} (màu nhấn tô vùng lớn; dùng fill trung tính)`);

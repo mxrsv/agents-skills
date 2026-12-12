@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Tests for check-mock-css.mjs and the `replaces` field in check-mock-render.mjs.
+# Tests for the mock gates: check-mock-css.mjs, the `replaces` field in check-mock-render.mjs, and, when the
+# fixtures are present, mock-inventory.mjs, mock-stamp.sh, mock-gate.mjs and open-in-browser.sh on real mocks.
 # Run: bash ~/.claude/scripts/check-mock.test.sh
+#      MOCK_FIXTURES=<repo>/specs bash ~/.claude/scripts/check-mock.test.sh   (fixture tests, about 3 minutes:
+#      three live calls to the gate model; MOCK_GATE_LIVE=0 skips those three)
+# Fixtures stay in that private repo (they hold product screens); none are committed here.
 set -u
 D="$(cd "$(dirname "$0")" && pwd)"
 T="$D/../templates/mock-shell.html"
@@ -23,9 +27,9 @@ mock() {
 }
 run_css() { node "$D/check-mock-css.mjs" "$W/$1.html" 2>&1; }
 run_render() { node "$D/check-mock-render.mjs" "$W/$1.html" 2>&1; }
-expect() { # expect <label> <pass|fail> <needle> <output>
+expect() { # expect <label> <pass|fail|has> <needle> <output>: pass = output starts with ✅; fail/has = output contains needle
   local ok=1
-  case "$2" in pass) printf '%s' "$4" | grep -q '^✅' || ok=0 ;; fail) printf '%s' "$4" | grep -qF "$3" || ok=0 ;; esac
+  case "$2" in pass) printf '%s' "$4" | grep -q '^✅' || ok=0 ;; fail|has) printf '%s' "$4" | grep -qF -- "$3" || ok=0 ;; esac
   if [ $ok = 1 ]; then pass=$((pass+1)); echo "PASS: $1"; else fail=$((fail+1)); echo "FAIL: $1"; echo "  out: $4"; fi
 }
 
@@ -59,12 +63,92 @@ expect "allow without a reason fails"     fail "hex" "$(run_css noreason)"
 
 mock rep_missing "$OK_CSS" omit
 expect "missing replaces fails"           fail "replaces thiếu" "$(run_render rep_missing)"
-mock rep_ok "$OK_CSS" "{ screen: 'Settings', kept: ['Theme → Look'], dropped: ['Drag reorder → owner OK 2026-12-12'] }"
+mock rep_ok "$OK_CSS" "{ screen: 'Settings', departsFrom: 'one overview page replaces the long list of sections', kept: ['Theme → Look'], dropped: ['Drag reorder → owner OK 2026-12-12'] }"
 expect "replaces with approved drop"      pass "" "$(run_render rep_ok)"
 mock rep_silent "$OK_CSS" "{ screen: 'Settings', kept: ['Theme → Look'], dropped: ['Drag reorder'] }"
 expect "drop without owner OK fails"      fail "replaces.dropped" "$(run_render rep_silent)"
 mock rep_nokept "$OK_CSS" "{ screen: 'Settings', kept: [], dropped: [] }"
 expect "empty kept fails"                 fail "replaces.kept" "$(run_render rep_nokept)"
+mock rep_nodep "$OK_CSS" "{ screen: 'Settings', kept: ['Theme → Look'], dropped: [] }"
+expect "redesign without departsFrom fails" fail "replaces.departsFrom" "$(run_render rep_nodep)"
+mock rep_badmap "$OK_CSS" "{ screen: 'Settings', departsFrom: 'one overview page replaces the long list of sections', map: { 'nope=1': ['general'] }, kept: ['Theme → Look'], dropped: [] }"
+expect "map with an unknown axis fails"   fail "replaces.map" "$(run_render rep_badmap)"
+mock width '#stage .card{width:320px}' null
+expect "hand-typed width fails"           fail "size" "$(run_css width)"
+mock height '#stage .row{min-height:2.5rem}' null
+expect "hand-typed rem height fails"      fail "size" "$(run_css height)"
+mock sizeok '#stage .card{width:var(--win-w);height:calc(var(--row-h) * 2);max-width:100%;min-height:1px}' null
+expect "size tokens, % and hairlines pass" pass "" "$(run_css sizeok)"
+
+# ---- fixture tests: the 2026-12-12 incident (must fail) and approved mocks (must pass the gate) ----
+FX="${MOCK_FIXTURES:-}"
+if [ -z "$FX" ] || [ ! -d "$FX/settings-mock/fixtures/reviewed-1153" ]; then
+  echo "SKIP: fixture tests (set MOCK_FIXTURES to the specs folder that holds settings-mock/fixtures/reviewed-1153)"
+else
+  R1="$FX/settings-mock/fixtures/reviewed-1153"
+  [ -n "${PLAYWRIGHT_DIR:-}" ] || export PLAYWRIGHT_DIR="$(ls -d "$FX"/../node_modules/playwright "$FX"/../apps/*/node_modules/playwright 2>/dev/null | head -1)"
+  F="$W/fx"; mkdir -p "$F"
+  # The reviewed mock as its author would declare it under the new fields: kept/dropped written, nothing dropped,
+  # no departsFrom (the incident mock had none). The six lost features are not listed anywhere.
+  # inject <src> <out> <replaces-literal>: a copy of a mock with `replaces` set before its `reference:` line.
+  cat > "$W/inject.js" <<'JS'
+const fs = require("fs");
+const [src, out, rep] = process.argv.slice(2);
+const h = fs.readFileSync(src, "utf8");
+const at = h.indexOf("  reference:", h.indexOf("/* ---------- MOCK: declaration"));
+fs.writeFileSync(out, `${h.slice(0, at)}  replaces: ${rep},\n${h.slice(at)}`);
+JS
+  inject() { node "$W/inject.js" "$1" "$2" "$3"; }
+  inject "$R1/index.html" "$F/index.html" "{ screen: 'Settings > Accounts + Providers', map: { 'page=agents': ['accounts', 'providers'] },
+    kept: ['Agent switches → Agents rows', 'Sign in → Agents row', 'Add account → under the agent', 'Update → Agents row', 'Restore defaults → System page'],
+    dropped: [] }"
+  cp "$R1/inventory-old.json" "$F/"; cp -R "$R1/src" "$F/src"; ln -s "$FX/settings-mock/before" "$F/before"
+  cp "$F/index.html" "$W/fx-reviewed.html"
+
+  out=$(node "$D/check-mock-render.mjs" "$F/index.html" 2>&1)
+  expect "reviewed fixture: departsFrom missing" fail "replaces.departsFrom" "$out"
+
+  inv=$(node "$D/mock-inventory.mjs" check "$F/index.html" 2>&1); code=$?
+  expect "reviewed fixture: inventory fails"            fail "❌ mock page=agents" "$inv"
+  expect "inventory catches drag reorder"               fail 'button "Reorder …"' "$inv"
+  expect "inventory catches the details chevron"        fail 'button "Open …"' "$inv"
+  expect "inventory catches Import directory"           fail 'button "Import directory"' "$inv"
+  expect "inventory catches Refresh status"             fail 'button "Refresh status"' "$inv"
+  expect "inventory catches status dots"                fail "- status indicator" "$inv"
+  expect "inventory catches single-account usage"       fail "- usage numbers (Codex" "$inv"
+  [ $code = 1 ] && { pass=$((pass+1)); echo "PASS: inventory exits 1"; } || { fail=$((fail+1)); echo "FAIL: inventory exit $code"; }
+
+  # Stamp the reviewed version, then let the source move on as it did at 14:17: the check must fail.
+  bash "$D/mock-stamp.sh" "$F/index.html" >/dev/null
+  out=$(bash "$D/mock-stamp.sh" --check "$F/index.html" 2>&1)
+  expect "stamp current right after the review" pass "" "$out"
+  cp "$FX/settings-mock/src/settings.js" "$F/src/settings.js"
+  expect "stamp: src changed after review"   fail "src/ changed after the last stamp" "$(bash "$D/mock-stamp.sh" --check "$F/index.html" 2>&1)"
+  cp "$FX/settings-mock/index.html" "$F/index.html"
+  expect "stamp: mock not re-reviewed"       fail "changed after the last stamp" "$(bash "$D/mock-stamp.sh" --check "$F/index.html" 2>&1)"
+  cp "$W/fx-reviewed.html" "$F/index.html"
+
+  expect "open-in-browser refuses the fixture" fail "not opening" "$(bash "$D/open-in-browser.sh" "$F/index.html" 2>&1)"
+
+  if [ "${MOCK_GATE_LIVE:-1}" = 0 ]; then
+    echo "SKIP: live gate runs (MOCK_GATE_LIVE=0)"
+  elif [ ! -x "${AGY_BIN:-$HOME/.gemini/bin/agy}" ]; then
+    echo "SKIP: live gate runs (no Antigravity CLI; set AGY_BIN)"
+  else
+    inject "$R1/index.html" "$W/fx-gate.html" "{ screen: 'x', map: { 'page=agents': ['accounts', 'providers'] }, kept: ['x → y'], dropped: [] }"
+    ln -s "$FX/settings-mock/before" "$W/before"
+    t0=$(date +%s)
+    node "$D/mock-gate.mjs" "$W/fx-gate.html" --spec "$R1/spec-1149.md" --out "$W/gate-reviewed.json" > "$W/gate-reviewed.log" 2>&1 &
+    node "$D/mock-gate.mjs" "$FX/composer-mock/index.html" --spec "$FX/../docs/specs/2026-12-12-composer-landing.md" --map '{"data=none&state=idle":["landing"]}' --out "$W/gate-composer.json" > "$W/gate-composer.log" 2>&1 &
+    node "$D/mock-gate.mjs" "$FX/onboarding-mock/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --map '{"view=after&step=agents":["agents"],"view=after&step=import":["import"],"view=after&step=ready":["ready"]}' --out "$W/gate-onboarding.json" > "$W/gate-onboarding.log" 2>&1 &
+    wait
+    echo "   (gate runs: $(( $(date +%s) - t0 ))s wall, in parallel)"
+    expect "gate: reviewed fixture is worse"        fail "❌ gate worse" "$(cat "$W/gate-reviewed.log")"
+    expect "gate: approved composer is not worse"   has "✅ gate" "$(cat "$W/gate-composer.log")"
+    expect "gate: approved onboarding is not worse" has "✅ gate" "$(cat "$W/gate-onboarding.log")"
+    for g in reviewed composer onboarding; do sed -n '1p' "$W/gate-$g.log" | sed "s/^/   $g: /"; done
+  fi
+fi
 
 rm -rf "$W"
 echo "---- $pass pass, $fail fail"
