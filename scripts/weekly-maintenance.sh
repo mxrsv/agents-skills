@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Weekly upkeep, run by a scheduled agent (owner decision 2026-12-03). Two jobs, no network, no fixes:
+# Weekly upkeep, run by a scheduled agent (owner decision 2026-12-03). Four jobs, no network, no fixes:
 #  1. Snapshot the private config files the public repo deliberately ignores (CLAUDE.md, settings.json,
 #     docs/specs, marketing log) into a local-only git at ~/.claude-private.git, so they keep a history.
 #  2. Run docs-anchors.sh on each repo in ~/.claude/private/docs-anchors-repos.txt against origin's default
 #     branch, save the report under ~/.claude/private/docs-anchors/, and print what changed since last week.
+#  3. Rule upkeep: generated rule copies match their sources (render-agent-rules.sh --check; CLAUDE.md is
+#     untracked, so its edits reach no post-commit hook) and no rule file grew past its word budget.
+#  4. Rule compliance counts from the week's transcripts (compliance-counts.py), saved under
+#     ~/.claude/private/compliance/ (spec docs/specs/2026-11-28-skill-effectiveness.md, "Weekly compliance").
 set -u
 C="$HOME/.claude"; PG="$HOME/.claude-private.git"; OUT="$C/private/docs-anchors"; today=$(date +%F)
 pg() { git --git-dir="$PG" --work-tree="$C" "$@"; }
@@ -36,3 +40,11 @@ if [ -n "$prev" ]; then
   echo "new since $(basename "$prev" .txt):"; comm -13 <(norm "$prev") <(norm "$report") | sed 's/^/  + /'
   echo "gone since $(basename "$prev" .txt): $(comm -23 <(norm "$prev") <(norm "$report") | wc -l | tr -d ' ')"
 else echo "first run: no earlier report to compare"; fi
+
+echo; echo "## Rule copies and word budget"
+bash "$C/scripts/render-agent-rules.sh" --check
+bash "$C/scripts/rule-budget.sh" | grep -E '❌|always-loaded'
+
+echo; echo "## Rule compliance (last 7 days)"
+mkdir -p "$C/private/compliance"
+python3 "$C/scripts/compliance-counts.py" --days 7 | tee "$C/private/compliance/$today.txt"
