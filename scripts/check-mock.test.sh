@@ -292,21 +292,22 @@ JS
     inject "$R1/index.html" "$W/fx-gate.html" "{ screen: 'x', map: { 'page=agents': ['accounts', 'providers'] }, kept: ['x → y'], dropped: [] }"
     ln -s "$FX/settings-mock/before" "$W/before"
     NI="$FX/onboarding-import-mock/fixtures"
+    # --full: each round is a fresh judgement; without it rounds 2+ would reuse round 1's cached verdicts.
     for r in $(seq 1 "${MOCK_GATE_RUNS:-1}"); do
       echo "   gate round $r"
       t0=$(date +%s)
-      node "$D/mock-gate.mjs" "$W/fx-gate.html" --spec "$R1/spec-1149.md" --design "$FX/../DESIGN.md" --out "$W/gate-reviewed.json" > "$W/gate-reviewed.log" 2>&1 &
-      node "$D/mock-gate.mjs" "$FX/composer-mock/index.html" --spec "$FX/../docs/specs/2026-12-12-composer-landing.md" --map '{"data=none&state=idle":["landing"]}' --out "$W/gate-composer.json" > "$W/gate-composer.log" 2>&1 &
+      node "$D/mock-gate.mjs" "$W/fx-gate.html" --spec "$R1/spec-1149.md" --design "$FX/../DESIGN.md" --full --out "$W/gate-reviewed.json" > "$W/gate-reviewed.log" 2>&1 &
+      node "$D/mock-gate.mjs" "$FX/composer-mock/index.html" --spec "$FX/../docs/specs/2026-12-12-composer-landing.md" --map '{"data=none&state=idle":["landing"]}' --full --out "$W/gate-composer.json" > "$W/gate-composer.log" 2>&1 &
       # Held-out degraded copies of approved mocks, made after the brief was written (2026-12-12): failure types the
       # brief was not tuned from (swapped title/lede, buried primary action, hidden paths; low-contrast text, ragged columns).
-      node "$D/mock-gate.mjs" "$FX/onboarding-mock/fixtures/heldout-degraded/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --design "$FX/../DESIGN.md" --map '{"view=after&step=agents":["agents"],"view=after&step=import":["import"],"view=after&step=ready":["ready"]}' --out "$W/gate-heldout1.json" > "$W/gate-heldout1.log" 2>&1 &
-      node "$D/mock-gate.mjs" "$FX/onboarding-import-mock/fixtures/heldout-degraded/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --design "$FX/../DESIGN.md" --map '{"view=after":["import"]}' --out "$W/gate-heldout2.json" > "$W/gate-heldout2.log" 2>&1 &
+      node "$D/mock-gate.mjs" "$FX/onboarding-mock/fixtures/heldout-degraded/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --design "$FX/../DESIGN.md" --map '{"view=after&step=agents":["agents"],"view=after&step=import":["import"],"view=after&step=ready":["ready"]}' --full --out "$W/gate-heldout1.json" > "$W/gate-heldout1.log" 2>&1 &
+      node "$D/mock-gate.mjs" "$FX/onboarding-import-mock/fixtures/heldout-degraded/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --design "$FX/../DESIGN.md" --map '{"view=after":["import"]}' --full --out "$W/gate-heldout2.json" > "$W/gate-heldout2.log" 2>&1 &
       # New screen (replaces: null): the approved import mock declared new, siblings = the built agents and open-project
       # steps; the held-out copy (made after the fit brief was last changed) breaks sibling consistency and drops
       # the empty state.
-      node "$D/mock-gate.mjs" "$NI/new-screen/index.html" --spec "$NI/new-screen/spec.md" --out "$W/gate-newok.json" > "$W/gate-newok.log" 2>&1 &
-      node "$D/mock-gate.mjs" "$NI/new-screen-heldout/index.html" --spec "$NI/new-screen/spec.md" --out "$W/gate-newbad.json" > "$W/gate-newbad.log" 2>&1 &
-      node "$D/mock-gate.mjs" "$FX/onboarding-mock/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --map '{"view=after&step=agents":["agents"],"view=after&step=import":["import"],"view=after&step=ready":["ready"]}' --out "$W/gate-onboarding.json" > "$W/gate-onboarding.log" 2>&1 &
+      node "$D/mock-gate.mjs" "$NI/new-screen/index.html" --spec "$NI/new-screen/spec.md" --full --out "$W/gate-newok.json" > "$W/gate-newok.log" 2>&1 &
+      node "$D/mock-gate.mjs" "$NI/new-screen-heldout/index.html" --spec "$NI/new-screen/spec.md" --full --out "$W/gate-newbad.json" > "$W/gate-newbad.log" 2>&1 &
+      node "$D/mock-gate.mjs" "$FX/onboarding-mock/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --map '{"view=after&step=agents":["agents"],"view=after&step=import":["import"],"view=after&step=ready":["ready"]}' --full --out "$W/gate-onboarding.json" > "$W/gate-onboarding.log" 2>&1 &
       wait
       echo "   (gate runs: $(( $(date +%s) - t0 ))s wall, in parallel)"
       expect "gate: reviewed fixture is worse"        fail "❌ gate worse" "$(cat "$W/gate-reviewed.log")"
@@ -317,7 +318,7 @@ JS
       expect "new-screen gate: approved import mock fits its siblings" has "✅ gate fits" "$(cat "$W/gate-newok.log")"
       expect "new-screen gate: held-out copy differs"         fail "❌ gate differs" "$(cat "$W/gate-newbad.log")"
       expect "new-screen gate: held-out copy misses the empty state" fail "not covered: state: empty" "$(cat "$W/gate-newbad.log")"
-      for g in reviewed heldout1 heldout2 composer onboarding newok newbad; do sed -n '1p' "$W/gate-$g.log" | sed "s/^/   $g: /"; done
+      for g in reviewed heldout1 heldout2 composer onboarding newok newbad; do sed -n '1p;/judged twice more/p' "$W/gate-$g.log" | sed "s/^/   $g: /"; done
     done
   fi
 fi
