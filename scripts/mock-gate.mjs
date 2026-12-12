@@ -28,6 +28,8 @@
 // the pair's clipping and the model id) is stored in gate.json; a later run reuses every pair whose key matches and
 // sends only changed pairs, still grouped by screen; nothing changed → no model call. A changed brief, context or
 // model, or --full, re-judges every pair. --brief <file> uses another brief (tests).
+// Flip guard: a newly judged pair that comes back worse (new screen: differs) is judged twice more, alone, and
+// the majority of the three verdicts is kept and cached (gate.json: votes, rechecked, recheckSeconds).
 // Exit: 0 better, same or fits; 1 worse, differs or coverage missing; 2 setup error or the owner must name a reference.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -230,17 +232,41 @@ const judgedAt = new Date().toISOString();
 // Redesign: a pair is worse when its major worse findings outnumber its major better ones.
 // New screen: a pair differs when a major misfit stands.
 const has = (s) => typeof s === 'string' && s.trim().length > 3;
+const ruleVerdict = (a) => {
+  const ev = (a?.evidence || []).filter((e) => has(e[SIDES[0]]) && has(e[SIDES[1]]));
+  if (isNew) return ev.some((e) => e.severity === 'major') ? 'differs' : 'fits';
+  const net = ev.filter((e) => e.direction === 'worse' && e.severity === 'major').length - ev.filter((e) => e.direction === 'better' && e.severity === 'major').length;
+  return net > 0 ? 'worse' : net < 0 ? 'better' : 'same';
+};
+// Flip guard (owner, 2026-12-12): a newly judged pair that comes back worse (or differs) is judged twice more,
+// only that pair, and the majority of the three verdicts is kept and cached. Ties cannot happen with three.
+const BAD = isNew ? 'differs' : 'worse';
+let recheckSeconds = 0; let rechecked = 0;
+if (live) {
+  const flagged = screens.map((sc, i) => sc.pairs.filter((p) => !p.cached && ruleVerdict(results[i].byId.get(p.id)) === BAD));
+  rechecked = flagged.flat().length;
+  if (rechecked) {
+    const t0 = Date.now();
+    let extra;
+    try {
+      extra = await Promise.all([1, 2].map(() => Promise.all(screens.map((sc, i) => judge({ ...sc, pairs: flagged[i] })))));
+    } catch (e) { cleanup(); die(e.message); }
+    recheckSeconds = Math.round((Date.now() - t0) / 1000);
+    screens.forEach((sc, i) => flagged[i].forEach((p) => {
+      const runs = [results[i].byId.get(p.id), extra[0][i].byId.get(p.id), extra[1][i].byId.get(p.id)];
+      const votes = runs.map(ruleVerdict);
+      const count = (v) => votes.filter((x) => x === v).length;
+      const keep = votes.reduce((best, v) => (count(v) > count(best) ? v : best), votes[0]);
+      results[i].byId.set(p.id, { ...runs[votes.indexOf(keep)], votes });
+    }));
+  }
+}
 const pairsOut = [];
 screens.forEach((sc, i) => sc.pairs.forEach((p) => {
   const a = p.cached || (live ? results[i].byId.get(p.id) : null);
   const ev = (a?.evidence || []).filter((e) => has(e[SIDES[0]]) && has(e[SIDES[1]]));
-  let verdict = null;
-  if (a && isNew) verdict = ev.some((e) => e.severity === 'major') ? 'differs' : 'fits';
-  else if (a) {
-    const net = ev.filter((e) => e.direction === 'worse' && e.severity === 'major').length - ev.filter((e) => e.direction === 'better' && e.severity === 'major').length;
-    verdict = net > 0 ? 'worse' : net < 0 ? 'better' : 'same';
-  }
-  pairsOut.push({ state: p.state, [isNew ? 'siblings' : 'before']: p.olds, theme: p.theme, size: p.size, verdict,
+  const verdict = a ? ruleVerdict(a) : null;
+  pairsOut.push({ state: p.state, [isNew ? 'siblings' : 'before']: p.olds, theme: p.theme, size: p.size, verdict, ...(a?.votes ? { votes: a.votes } : {}),
     modelVerdict: p.cached ? p.cached.modelVerdict : a?.verdict, axes: a?.axes, evidence: ev, clipped: p.clipped,
     ...(live ? { key: p.key, cached: !!p.cached, judgedAt: p.cached ? p.cached.judgedAt : judgedAt, masked: p.cached ? p.cached.masked : p.masked } : {}) });
 }));
@@ -252,19 +278,19 @@ else verdict = pairsOut.some((p) => p.verdict === 'worse') ? 'worse' : pairsOut.
 const seconds = Math.round((Date.now() - started) / 1000);
 const cachedN = pairsOut.filter((p) => p.cached).length;
 const report = { mock: basename(file), hash: mockHash(file), mode: isNew ? 'new-screen' : 'redesign', verdict, model: live ? model : null, drawnBy,
-  brief: basename(briefFile), briefSha, contextSha, modelCalls, cachedPairs: cachedN, fullRun: fullReason, approved: approved.length, design: designFile ? `${basename(dirname(designFile))}/DESIGN.md` : null,
+  brief: basename(briefFile), briefSha, contextSha, modelCalls, cachedPairs: cachedN, fullRun: fullReason, rechecked, recheckSeconds, approved: approved.length, design: designFile ? `${basename(dirname(designFile))}/DESIGN.md` : null,
   ...(isNew ? { coverage, reference: reference ? mock.reference.name : null } : {}), ranAt: new Date().toISOString(), seconds, pairs: pairsOut };
 if (live) writeFileSync(outFile, `${JSON.stringify(report, null, 1)}\n`);
 cleanup();
 
 const bad = ['worse', 'differs'].includes(verdict);
 console.log(`${bad ? '❌' : '✅'} gate ${verdict} (${isNew ? 'new screen' : 'redesign'}, ${live ? model : 'no model'}, ${pairsOut.length} pairs, ${seconds}s)${live ? ` → ${outFile}` : ''}`);
-if (live) console.log(`   ${cachedN} cached, ${pairsOut.length - cachedN} judged, ${modelCalls} model call(s)${fullReason ? ` (full run: ${fullReason})` : ''}`);
+if (live) console.log(`   ${cachedN} cached, ${pairsOut.length - cachedN} judged, ${modelCalls} model call(s)${fullReason ? ` (full run: ${fullReason})` : ''}${rechecked ? `; ${rechecked} ${BAD} pair(s) judged twice more, +${recheckSeconds}s` : ''}`);
 for (const m of coverage.missing) console.log(`   - not covered: ${m}`);
 for (const m of coverage.undrawn) console.log(`   - covered but not drawn: ${m}`);
 for (const p of pairsOut) {
   const clip = p.clipped.length ? ` · clipped: ${p.clipped.map((c) => `"${c.text.slice(0, 30)}"`).join(', ')}` : '';
-  console.log(`   ${String(p.verdict ?? '-').padEnd(7)} ${p.cached ? 'cached ' : live ? 'judged ' : ''}${p.state} vs ${(p.before || p.siblings).join('+')} · ${p.theme} ${p.size}${clip}`);
+  console.log(`   ${String(p.verdict ?? '-').padEnd(7)} ${p.cached ? 'cached ' : live ? 'judged ' : ''}${p.state} vs ${(p.before || p.siblings).join('+')} · ${p.theme} ${p.size}${clip}${p.votes ? ` (votes ${p.votes.join('/')})` : ''}`);
   for (const e of p.evidence.filter((x) => x.severity === 'major' && (isNew || x.direction === 'worse')).slice(0, 3))
     console.log(`      - ${e.axis}: ${SIDES[0].toUpperCase()} ${e[SIDES[0]].slice(0, 110)} | ${SIDES[1].toUpperCase()} ${e[SIDES[1]].slice(0, 110)}`);
 }

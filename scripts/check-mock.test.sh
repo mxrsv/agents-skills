@@ -128,16 +128,19 @@ else
   mock ns_ok "$NS_CSS" "null, siblings: ['projects'], covers: [['every project folder','data=many','.row'],$ALLC]"
   expect "new screen with every requirement and state covered passes" pass "" "$(node "$D/mock-gate.mjs" "$W/ns_ok.html" --no-model --sizes regular --themes dark --spec "$W/ns-spec.md" 2>&1)"
 
-  # Incremental gate: a stand-in model (logs each call, answers every pair; FAKE_WORSE lists pairs judged worse)
+  # Incremental gate: a stand-in model (logs each call, answers every pair; FAKE_WORSE lists pairs judged worse,
+  # FAKE_FLIP lists pairs judged worse only the first time the stand-in sees them, a model flip)
   # on a two-screen redesign mock (layout=a → p1, layout=b → p2 at dark × regular).
   cat > "$W/fake-agy.mjs" <<'JS'
 #!/usr/bin/env node
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 if (args[0] === 'models') process.exit(0); // the sign-in probe, not a judgement
 const prompt = args[args.indexOf('-p') + 1] || '';
 const ids = [...prompt.matchAll(/^- (p\d+) \(/gm)].map((m) => m[1]);
 const worse = new Set((process.env.FAKE_WORSE || '').split(',').filter(Boolean));
+const seen = existsSync(process.env.FAKE_AGY_LOG) ? readFileSync(process.env.FAKE_AGY_LOG, 'utf8').split(/[\n,]/) : [];
+for (const id of (process.env.FAKE_FLIP || '').split(',').filter(Boolean)) if (ids.includes(id) && !seen.includes(id)) worse.add(id);
 appendFileSync(process.env.FAKE_AGY_LOG, `${ids.join(',')}\n`);
 const axes = { grouping: 'same', ownership: 'same', hierarchy: 'same', finish: 'same' };
 const pairs = ids.map((id) => (worse.has(id)
@@ -163,7 +166,10 @@ JS
   expect "incremental (b): CSS change on one screen re-judges only it" has "1 cached, 1 judged, 1 model call(s)" "$out"
   expect "incremental (b): ... and the model saw only that screen's pair" has "p2" "$(tail -1 "$INC/calls.log")"
   out=$(FAKE_WORSE=p2 rungate --full)
-  expect "incremental: --full re-judges every pair"              has "0 cached, 2 judged, 2 model call(s) (full run: --full)" "$out"
+  expect "incremental: --full re-judges every pair"              has "0 cached, 2 judged, 4 model call(s) (full run: --full)" "$out"
+  expect "flip guard: a worse pair is judged twice more, alone"   has "1 worse pair(s) judged twice more" "$out"
+  expect "flip guard: ... and a steady worse keeps all three votes" has "(votes worse/worse/worse)" "$out"
+  expect "flip guard: ... the re-judges sent only that pair"      has "p2,p2" "$(tail -2 "$INC/calls.log" | paste -sd, -)"
   out=$(rungate)
   expect "incremental (d): a cached worse pair keeps the mock worse" fail "❌ gate worse" "$out"
   expect "incremental (d): ... from cache"                          has "worse   cached layout=b" "$out"
@@ -176,6 +182,13 @@ JS
   expect "incremental (e): the unchanged bad screen stays worse from cache" has "worse   cached layout=b" "$out"
   expect "incremental (e): the mock stays worse"                    fail "❌ gate worse" "$out"
   expect "incremental (e): only the fixed screen went to the model" has "p1" "$(tail -1 "$INC/calls.log")"
+  rm -f "$INC/calls.log"
+  out=$(FAKE_FLIP=p2 rungate --full)
+  expect "flip guard: a one-off worse is outvoted"                pass "" "$out"
+  expect "flip guard: ... the pair keeps the majority verdict"    has "dark regular (votes worse/same/same)" "$out"
+  expect "flip guard: ... and the extra time is stored"           has '"recheckSeconds":' "$(cat "$INC/gate.json")"
+  out=$(rungate)
+  expect "flip guard: the majority verdict is what gets cached"   has "same    cached layout=b" "$out"
   sed 's/^Judge every pair on these four axes/Judge each pair on these four axes/' "$D/mock-gate-brief.md" > "$W/brief-edit.md"
   out=$(rungate --brief "$W/brief-edit.md")
   expect "incremental (c): a brief edit re-judges every pair"       has "0 cached, 2 judged, 2 model call(s) (full run: brief changed)" "$out"
