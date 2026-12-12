@@ -2,8 +2,8 @@
 # Tests for the mock gates: check-mock-css.mjs, the `replaces` field in check-mock-render.mjs, and, when the
 # fixtures are present, mock-inventory.mjs, mock-stamp.sh, mock-gate.mjs and open-in-browser.sh on real mocks.
 # Run: bash ~/.claude/scripts/check-mock.test.sh
-#      MOCK_FIXTURES=<repo>/specs bash ~/.claude/scripts/check-mock.test.sh   (fixture tests, about 3 minutes:
-#      three live calls to the gate model; MOCK_GATE_LIVE=0 skips those three)
+#      MOCK_FIXTURES=<repo>/specs bash ~/.claude/scripts/check-mock.test.sh   (fixture tests, about 4 minutes:
+#      five live gate runs in parallel; MOCK_GATE_LIVE=0 skips them)
 # Fixtures stay in that private repo (they hold product screens); none are committed here.
 set -u
 D="$(cd "$(dirname "$0")" && pwd)"
@@ -138,15 +138,21 @@ JS
     inject "$R1/index.html" "$W/fx-gate.html" "{ screen: 'x', map: { 'page=agents': ['accounts', 'providers'] }, kept: ['x → y'], dropped: [] }"
     ln -s "$FX/settings-mock/before" "$W/before"
     t0=$(date +%s)
-    node "$D/mock-gate.mjs" "$W/fx-gate.html" --spec "$R1/spec-1149.md" --out "$W/gate-reviewed.json" > "$W/gate-reviewed.log" 2>&1 &
+    node "$D/mock-gate.mjs" "$W/fx-gate.html" --spec "$R1/spec-1149.md" --design "$FX/../DESIGN.md" --out "$W/gate-reviewed.json" > "$W/gate-reviewed.log" 2>&1 &
     node "$D/mock-gate.mjs" "$FX/composer-mock/index.html" --spec "$FX/../docs/specs/2026-12-12-composer-landing.md" --map '{"data=none&state=idle":["landing"]}' --out "$W/gate-composer.json" > "$W/gate-composer.log" 2>&1 &
+    # Held-out degraded copies of approved mocks, made after the brief was written (2026-12-12): failure types the
+    # brief was not tuned from (swapped title/lede, buried primary action, hidden paths; low-contrast text, ragged columns).
+    node "$D/mock-gate.mjs" "$FX/onboarding-mock/fixtures/heldout-degraded/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --design "$FX/../DESIGN.md" --map '{"view=after&step=agents":["agents"],"view=after&step=import":["import"],"view=after&step=ready":["ready"]}' --out "$W/gate-heldout1.json" > "$W/gate-heldout1.log" 2>&1 &
+    node "$D/mock-gate.mjs" "$FX/onboarding-import-mock/fixtures/heldout-degraded/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --design "$FX/../DESIGN.md" --map '{"view=after":["import"]}' --out "$W/gate-heldout2.json" > "$W/gate-heldout2.log" 2>&1 &
     node "$D/mock-gate.mjs" "$FX/onboarding-mock/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --map '{"view=after&step=agents":["agents"],"view=after&step=import":["import"],"view=after&step=ready":["ready"]}' --out "$W/gate-onboarding.json" > "$W/gate-onboarding.log" 2>&1 &
     wait
     echo "   (gate runs: $(( $(date +%s) - t0 ))s wall, in parallel)"
     expect "gate: reviewed fixture is worse"        fail "❌ gate worse" "$(cat "$W/gate-reviewed.log")"
+    expect "gate: held-out degraded onboarding is worse"   fail "❌ gate worse" "$(cat "$W/gate-heldout1.log")"
+    expect "gate: held-out degraded import step is worse"  fail "❌ gate worse" "$(cat "$W/gate-heldout2.log")"
     expect "gate: approved composer is not worse"   has "✅ gate" "$(cat "$W/gate-composer.log")"
     expect "gate: approved onboarding is not worse" has "✅ gate" "$(cat "$W/gate-onboarding.log")"
-    for g in reviewed composer onboarding; do sed -n '1p' "$W/gate-$g.log" | sed "s/^/   $g: /"; done
+    for g in reviewed heldout1 heldout2 composer onboarding; do sed -n '1p' "$W/gate-$g.log" | sed "s/^/   $g: /"; done
   fi
 fi
 

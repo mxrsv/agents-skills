@@ -20,7 +20,8 @@ Rules:
 - Every finding needs evidence from both images: what BEFORE shows and what AFTER shows for the same element. A finding without both is not allowed; leave that axis "same".
 - severity "major": a user would notice it in normal use (misread what belongs to what, lose information, cannot find an action, text cut off, a control that does not read as a control). "minor": polish only.
 - The app's design system is given below. A pattern it prescribes (its button tiers, including borderless ghost buttons for neutral actions; neutral switches) is not a defect by itself; judge whether it is used where the design system says.
-- A list cut at the edge of a scrolling area, with more rows below, is not clipping. Clipping is text cut mid-word without an ellipsis, or a control cut so it cannot be used.
+- A borderless ghost button with a verb label that sits in a header, toolbar or button row, or matches other ghost buttons on the screen, reads as an action: do not report it as plain text.
+- A list cut at the edge of a scrolling area, with more rows below, is not clipping, and neither is a fade or gradient at that edge, even when it covers the last row. Clipping is text cut mid-word without an ellipsis, or a control cut so it cannot be used.
 - An inactive control (a disabled send button with an empty field, a greyed option) may have low contrast, as WCAG allows; count it only when it does not read as inactive.
 - BEFORE holds real data and AFTER holds sample data: ignore different names, counts and numbers. Grey boxes are privacy masks: ignore them.
 - Report per pair, with every major and minor finding in both directions. verdict "worse" when the major findings that make AFTER worse outweigh the major findings that make it better; "better" the other way round; otherwise "same".
