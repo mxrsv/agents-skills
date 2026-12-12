@@ -16,8 +16,10 @@ Each step must pass before the next; each prints why it fails.
 2. **Review** (below). Blocking findings fixed → back to 1.
 3. **Stamp.** `bash ~/.claude/scripts/mock-stamp.sh <mock.html>` snapshots the reviewed page, `src/` and `shots/` into
    `reviews/<hash>/`. Any later edit makes `--check` fail until the mock is reviewed and stamped again.
-4. **Gate** (redesigns). `node ~/.claude/scripts/mock-gate.mjs <mock.html>`: Gemini compares the Before captures with the
-   mock per screen × theme × size and writes `gate.json`. "worse" → fix its evidence, then 1 again (a review round).
+4. **Gate.** `node ~/.claude/scripts/mock-gate.mjs <mock.html> --spec <spec.md>`: Gemini compares the mock per screen ×
+   theme × size with the Before captures (redesign) or with `siblings/` captures of `MOCK.siblings` (new screen, whose
+   `MOCK.covers` must map every spec requirement and state) and writes `gate.json`. "worse" or "differs" → fix its
+   evidence, then 1 again (a review round).
 5. **Show.** `~/.claude/scripts/open-in-browser.sh <mock.html>` opens it only when 1, 3 and 4 hold for this exact file.
 
 A mock is where a decision is cheapest to change. Agent `read-only-reviewer` reviews it, never the

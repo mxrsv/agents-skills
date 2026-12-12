@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Tests for the mock gates: check-mock-css.mjs, the `replaces` field in check-mock-render.mjs, and, when the
-# fixtures are present, mock-inventory.mjs, mock-stamp.sh, mock-gate.mjs and open-in-browser.sh on real mocks.
+# Tests for the mock and build gates: check-mock-css.mjs, the `replaces` field in check-mock-render.mjs,
+# layout-check.mjs and the new-screen coverage of mock-gate.mjs on template mocks, and, when the fixtures are
+# present, mock-inventory.mjs, mock-stamp.sh, mock-gate.mjs (redesign and new screen), mock-parity.mjs and
+# open-in-browser.sh on real mocks and a saved copy of the built app.
 # Run: bash ~/.claude/scripts/check-mock.test.sh
-#      MOCK_FIXTURES=<repo>/specs bash ~/.claude/scripts/check-mock.test.sh   (fixture tests, about 4 minutes:
-#      five live gate runs in parallel; MOCK_GATE_LIVE=0 skips them)
+#      MOCK_FIXTURES=<repo>/specs bash ~/.claude/scripts/check-mock.test.sh   (fixture tests, about 5 minutes per
+#      round: seven live gate runs in parallel; MOCK_GATE_RUNS=3 repeats them, MOCK_GATE_LIVE=0 skips them)
 # Fixtures stay in that private repo (they hold product screens); none are committed here.
+# Playwright comes from PLAYWRIGHT_DIR, else from the fixture repo; without either the browser tests skip.
 set -u
 D="$(cd "$(dirname "$0")" && pwd)"
 T="$D/../templates/mock-shell.html"
@@ -80,13 +83,57 @@ expect "hand-typed rem height fails"      fail "size" "$(run_css height)"
 mock sizeok '#stage .card{width:var(--win-w);height:calc(var(--row-h) * 2);max-width:100%;min-height:1px}' null
 expect "size tokens, % and hairlines pass" pass "" "$(run_css sizeok)"
 
-# ---- fixture tests: the 2026-12-12 incident (must fail) and approved mocks (must pass the gate) ----
 FX="${MOCK_FIXTURES:-}"
+[ -n "${PLAYWRIGHT_DIR:-}" ] || [ -z "$FX" ] || export PLAYWRIGHT_DIR="$(ls -d "$FX"/../node_modules/playwright "$FX"/../apps/*/node_modules/playwright 2>/dev/null | head -1)"
+secs() { echo $(( $(date +%s) - $1 )); }
+
+# ---- layout-check.mjs and the new-screen coverage of mock-gate.mjs on template mocks ----
+if [ -z "${PLAYWRIGHT_DIR:-}" ]; then
+  echo "SKIP: layout-check and coverage tests (set PLAYWRIGHT_DIR or MOCK_FIXTURES)"
+else
+  WIN='#stage .win{height:100%;overflow:hidden}'
+  run_layout() { node "$D/layout-check.mjs" "$W/$1.html" --states "${2:-layout=a}" 2>&1; }
+  mock lc_clip "$WIN #stage nav b{display:block;width:40px;overflow:hidden;white-space:nowrap}" null
+  expect "layout-check: clipped text fails"                 fail "clipped: text cut" "$(run_layout lc_clip)"
+  mock lc_ell "$WIN #stage nav b{display:block;width:40px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}" null
+  expect "layout-check: an ellipsis is not clipping"        pass "" "$(run_layout lc_ell)"
+  mock lc_fade "$WIN #stage nav{display:flex;flex-direction:column;height:30px;overflow:auto;mask-image:linear-gradient(#000 50%,transparent)}" null
+  expect "layout-check: a scroll-edge fade is not clipping" pass "" "$(run_layout lc_fade)"
+  mock lc_spill "$WIN #stage nav b{display:block;width:40px;white-space:nowrap}" null
+  expect "layout-check: spilling text fails"                fail "overflow: spill" "$(run_layout lc_spill)"
+  mock lc_over "$WIN #stage nav b{display:block;position:relative}#stage nav b.on{top:-18px}" null
+  expect "layout-check: overlapping text fails"             fail "overlap: text" "$(run_layout lc_over)"
+  mock lc_shift "$WIN #stage .win:has(.skel) h3{margin-top:20px}" null
+  expect "layout-check: a heading that moves between states fails" fail "shift: heading:Projects" "$(run_layout lc_shift 'layout=a&state=idle;layout=a&state=loading')"
+  mock lc_still "$WIN" null
+  expect "layout-check: the same states without the move pass"    pass "" "$(run_layout lc_still 'layout=a&state=idle;layout=a&state=loading')"
+
+  run_cover() { node "$D/mock-gate.mjs" "$W/$1.html" --no-model --sizes regular --themes dark 2>&1; }
+  NS_CSS="$OK_CSS
+#stage .skel{height:12px}"
+  ALLC="['empty','data=empty','.empty'],['loading','state=loading','.skel'],['error','state=error','.note'],['many','data=many','.row'],['long','data=long','.row']"
+  mock ns_noref "$NS_CSS" "null, siblings: [], covers: [$ALLC]"
+  out=$(run_cover ns_noref); code=$?
+  expect "new screen without sibling or reference asks the owner" fail "ask the owner for a named external reference" "$out"
+  [ $code = 2 ] && { pass=$((pass+1)); echo "PASS: ... and exits 2"; } || { fail=$((fail+1)); echo "FAIL: no-reference exit $code"; }
+  mock ns_ref "$NS_CSS" "null, siblings: [], reference: { name: 'Linear settings', src: 'ref.png', keep: 'density' }, covers: [$ALLC]"
+  expect "new screen with a named external reference passes coverage" pass "" "$(run_cover ns_ref)"
+  mock ns_state "$NS_CSS" "null, siblings: ['projects'], covers: [['empty','data=empty','.empty']]"
+  expect "new screen missing required states fails"        fail "not covered: state: loading" "$(run_cover ns_state)"
+  mock ns_undrawn "$NS_CSS" "null, siblings: ['projects'], covers: [['empty','data=empty','.nothing-here'],['loading','state=loading','.skel'],['error','state=error','.note'],['many','data=many','.row'],['long','data=long','.row']]"
+  expect "new screen with an undrawn cover fails"          fail "covered but not drawn: empty" "$(run_cover ns_undrawn)"
+  printf '## Requirements\n\n- The list shows every project folder with its size.\n' > "$W/ns-spec.md"
+  mock ns_req "$NS_CSS" "null, siblings: ['projects'], covers: [$ALLC]"
+  expect "new screen missing a spec requirement fails"     fail "not covered: requirement: The list shows every project" "$(node "$D/mock-gate.mjs" "$W/ns_req.html" --no-model --sizes regular --themes dark --spec "$W/ns-spec.md" 2>&1)"
+  mock ns_ok "$NS_CSS" "null, siblings: ['projects'], covers: [['every project folder','data=many','.row'],$ALLC]"
+  expect "new screen with every requirement and state covered passes" pass "" "$(node "$D/mock-gate.mjs" "$W/ns_ok.html" --no-model --sizes regular --themes dark --spec "$W/ns-spec.md" 2>&1)"
+fi
+
+# ---- fixture tests: the 2026-12-12 incident (must fail) and approved mocks (must pass the gate) ----
 if [ -z "$FX" ] || [ ! -d "$FX/settings-mock/fixtures/reviewed-1153" ]; then
   echo "SKIP: fixture tests (set MOCK_FIXTURES to the specs folder that holds settings-mock/fixtures/reviewed-1153)"
 else
   R1="$FX/settings-mock/fixtures/reviewed-1153"
-  [ -n "${PLAYWRIGHT_DIR:-}" ] || export PLAYWRIGHT_DIR="$(ls -d "$FX"/../node_modules/playwright "$FX"/../apps/*/node_modules/playwright 2>/dev/null | head -1)"
   F="$W/fx"; mkdir -p "$F"
   # The reviewed mock as its author would declare it under the new fields: kept/dropped written, nothing dropped,
   # no departsFrom (the incident mock had none). The six lost features are not listed anywhere.
@@ -130,6 +177,48 @@ JS
 
   expect "open-in-browser refuses the fixture" fail "not opening" "$(bash "$D/open-in-browser.sh" "$F/index.html" 2>&1)"
 
+  # layout-check on the approved onboarding mock: every data and state value at the compact size, both themes.
+  t0=$(date +%s)
+  out=$(node "$D/layout-check.mjs" "$FX/onboarding-mock/index.html" 2>&1; node "$D/layout-check.mjs" "$FX/onboarding-mock/index.html" --theme light 2>&1)
+  expect "layout-check: approved onboarding mock passes (dark)"  pass "" "$(printf '%s' "$out" | sed -n 1p)"
+  expect "layout-check: approved onboarding mock passes (light)" pass "" "$(printf '%s' "$out" | grep '^[✅❌]' | sed -n 2p)"
+  echo "   (layout-check, 2 × 225 states: $(secs $t0)s)"
+
+  # mock-parity on a saved copy of the built onboarding (mock-parity.mjs snapshot). parity-test.json is the pilot
+  # map plus the pilot's known drift as listed deviations, so only injected drift fails.
+  PM="$FX/onboarding-mock/parity"
+  if [ ! -d "$PM/build-snapshot" ]; then
+    echo "SKIP: parity tests (no $PM/build-snapshot; run mock-parity.mjs snapshot first)"
+  else
+    cat > "$W/page.js" <<'JS'
+const fs = require("fs");
+const [src, out, css, js] = process.argv.slice(2);
+let h = fs.readFileSync(src, "utf8");
+if (css) h = h.replace("</head>", `<style>${css}</style></head>`);
+if (js) h = h.replace(/<\/body>(?![\s\S]*<\/body>)/, `<script>${js}</script></body>`);
+fs.writeFileSync(out, h);
+JS
+    # drift <name> <css> <js>: a copy of the build snapshot with the import step changed.
+    drift() { mkdir -p "$W/$1"; cp "$PM"/build-snapshot/*.html "$W/$1/"; node "$W/page.js" "$PM/build-snapshot/import-dark-compact.html" "$W/$1/import-dark-compact.html" "$2" "$3"; }
+    run_parity() { node "$D/mock-parity.mjs" "$PM/parity-test.json" --snapshots "$1" --screens import --themes dark --sizes compact --out "$W/par-$(basename "$1")" 2>&1; }
+    t0=$(date +%s)
+    expect "parity: the untouched build passes"         pass "" "$(run_parity "$PM/build-snapshot")"
+    echo "   (parity, one screen from a snapshot: $(secs $t0)s)"
+    drift d_space '[data-slot=dialog-description]{margin-bottom:12px}' ''
+    expect "parity: injected spacing drift is caught"   fail "lede.gap↓card" "$(run_parity "$W/d_space")"
+    drift d_button '' '[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Back").remove()'
+    expect "parity: a removed button is caught"         fail "missing in app: back" "$(run_parity "$W/d_button")"
+    drift d_text '' 'document.querySelector("[data-slot=dialog-title]").textContent = "Continue_where_you_left_off_with_every_recent_project_and_conversation"'
+    out=$(run_parity "$W/d_text")
+    expect "parity: overflowing text is caught"         fail "title.tw" "$out"
+    expect "layout-check: the overflowing copy fails"   fail "overflow: spill" "$(node "$D/layout-check.mjs" "$W/d_text/import-dark-compact.html" 2>&1)"
+    expect "parity writes side-by-side and diff images" has "ok" "$(ls "$W/par-d_space/import-dark-compact-side.png" "$W/par-d_space/import-dark-compact-diff.png" >/dev/null 2>&1 && echo ok)"
+    expect "parity: a deviation without a reason is ignored" fail "deviation without a written reason" "$(node -e '
+      const fs = require("fs"); const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      m.deviations.push({ screen: "import", block: "lede", props: ["gap"] }); fs.writeFileSync(process.argv[2], JSON.stringify(m));' "$PM/parity-test.json" "$PM/.parity-noreason.json"
+      node "$D/mock-parity.mjs" "$PM/.parity-noreason.json" --snapshots "$W/d_space" --screens import --themes dark --sizes compact --out "$W/par-noreason" 2>&1; rm -f "$PM/.parity-noreason.json")"
+  fi
+
   if [ "${MOCK_GATE_LIVE:-1}" = 0 ]; then
     echo "SKIP: live gate runs (MOCK_GATE_LIVE=0)"
   elif [ ! -x "${AGY_BIN:-$HOME/.gemini/bin/agy}" ]; then
@@ -137,22 +226,34 @@ JS
   else
     inject "$R1/index.html" "$W/fx-gate.html" "{ screen: 'x', map: { 'page=agents': ['accounts', 'providers'] }, kept: ['x → y'], dropped: [] }"
     ln -s "$FX/settings-mock/before" "$W/before"
-    t0=$(date +%s)
-    node "$D/mock-gate.mjs" "$W/fx-gate.html" --spec "$R1/spec-1149.md" --design "$FX/../DESIGN.md" --out "$W/gate-reviewed.json" > "$W/gate-reviewed.log" 2>&1 &
-    node "$D/mock-gate.mjs" "$FX/composer-mock/index.html" --spec "$FX/../docs/specs/2026-12-12-composer-landing.md" --map '{"data=none&state=idle":["landing"]}' --out "$W/gate-composer.json" > "$W/gate-composer.log" 2>&1 &
-    # Held-out degraded copies of approved mocks, made after the brief was written (2026-12-12): failure types the
-    # brief was not tuned from (swapped title/lede, buried primary action, hidden paths; low-contrast text, ragged columns).
-    node "$D/mock-gate.mjs" "$FX/onboarding-mock/fixtures/heldout-degraded/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --design "$FX/../DESIGN.md" --map '{"view=after&step=agents":["agents"],"view=after&step=import":["import"],"view=after&step=ready":["ready"]}' --out "$W/gate-heldout1.json" > "$W/gate-heldout1.log" 2>&1 &
-    node "$D/mock-gate.mjs" "$FX/onboarding-import-mock/fixtures/heldout-degraded/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --design "$FX/../DESIGN.md" --map '{"view=after":["import"]}' --out "$W/gate-heldout2.json" > "$W/gate-heldout2.log" 2>&1 &
-    node "$D/mock-gate.mjs" "$FX/onboarding-mock/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --map '{"view=after&step=agents":["agents"],"view=after&step=import":["import"],"view=after&step=ready":["ready"]}' --out "$W/gate-onboarding.json" > "$W/gate-onboarding.log" 2>&1 &
-    wait
-    echo "   (gate runs: $(( $(date +%s) - t0 ))s wall, in parallel)"
-    expect "gate: reviewed fixture is worse"        fail "❌ gate worse" "$(cat "$W/gate-reviewed.log")"
-    expect "gate: held-out degraded onboarding is worse"   fail "❌ gate worse" "$(cat "$W/gate-heldout1.log")"
-    expect "gate: held-out degraded import step is worse"  fail "❌ gate worse" "$(cat "$W/gate-heldout2.log")"
-    expect "gate: approved composer is not worse"   has "✅ gate" "$(cat "$W/gate-composer.log")"
-    expect "gate: approved onboarding is not worse" has "✅ gate" "$(cat "$W/gate-onboarding.log")"
-    for g in reviewed heldout1 heldout2 composer onboarding; do sed -n '1p' "$W/gate-$g.log" | sed "s/^/   $g: /"; done
+    NI="$FX/onboarding-import-mock/fixtures"
+    for r in $(seq 1 "${MOCK_GATE_RUNS:-1}"); do
+      echo "   gate round $r"
+      t0=$(date +%s)
+      node "$D/mock-gate.mjs" "$W/fx-gate.html" --spec "$R1/spec-1149.md" --design "$FX/../DESIGN.md" --out "$W/gate-reviewed.json" > "$W/gate-reviewed.log" 2>&1 &
+      node "$D/mock-gate.mjs" "$FX/composer-mock/index.html" --spec "$FX/../docs/specs/2026-12-12-composer-landing.md" --map '{"data=none&state=idle":["landing"]}' --out "$W/gate-composer.json" > "$W/gate-composer.log" 2>&1 &
+      # Held-out degraded copies of approved mocks, made after the brief was written (2026-12-12): failure types the
+      # brief was not tuned from (swapped title/lede, buried primary action, hidden paths; low-contrast text, ragged columns).
+      node "$D/mock-gate.mjs" "$FX/onboarding-mock/fixtures/heldout-degraded/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --design "$FX/../DESIGN.md" --map '{"view=after&step=agents":["agents"],"view=after&step=import":["import"],"view=after&step=ready":["ready"]}' --out "$W/gate-heldout1.json" > "$W/gate-heldout1.log" 2>&1 &
+      node "$D/mock-gate.mjs" "$FX/onboarding-import-mock/fixtures/heldout-degraded/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --design "$FX/../DESIGN.md" --map '{"view=after":["import"]}' --out "$W/gate-heldout2.json" > "$W/gate-heldout2.log" 2>&1 &
+      # New screen (replaces: null): the approved import mock declared new, siblings = the built agents and open-project
+      # steps; the held-out copy (made after the fit brief was last changed) breaks sibling consistency and drops
+      # the empty state.
+      node "$D/mock-gate.mjs" "$NI/new-screen/index.html" --spec "$NI/new-screen/spec.md" --out "$W/gate-newok.json" > "$W/gate-newok.log" 2>&1 &
+      node "$D/mock-gate.mjs" "$NI/new-screen-heldout/index.html" --spec "$NI/new-screen/spec.md" --out "$W/gate-newbad.json" > "$W/gate-newbad.log" 2>&1 &
+      node "$D/mock-gate.mjs" "$FX/onboarding-mock/index.html" --spec "$FX/../docs/specs/2026-12-12-onboarding-3-steps.md" --map '{"view=after&step=agents":["agents"],"view=after&step=import":["import"],"view=after&step=ready":["ready"]}' --out "$W/gate-onboarding.json" > "$W/gate-onboarding.log" 2>&1 &
+      wait
+      echo "   (gate runs: $(( $(date +%s) - t0 ))s wall, in parallel)"
+      expect "gate: reviewed fixture is worse"        fail "❌ gate worse" "$(cat "$W/gate-reviewed.log")"
+      expect "gate: held-out degraded onboarding is worse"   fail "❌ gate worse" "$(cat "$W/gate-heldout1.log")"
+      expect "gate: held-out degraded import step is worse"  fail "❌ gate worse" "$(cat "$W/gate-heldout2.log")"
+      expect "gate: approved composer is not worse"   has "✅ gate" "$(cat "$W/gate-composer.log")"
+      expect "gate: approved onboarding is not worse" has "✅ gate" "$(cat "$W/gate-onboarding.log")"
+      expect "new-screen gate: approved import mock fits its siblings" has "✅ gate fits" "$(cat "$W/gate-newok.log")"
+      expect "new-screen gate: held-out copy differs"         fail "❌ gate differs" "$(cat "$W/gate-newbad.log")"
+      expect "new-screen gate: held-out copy misses the empty state" fail "not covered: state: empty" "$(cat "$W/gate-newbad.log")"
+      for g in reviewed heldout1 heldout2 composer onboarding newok newbad; do sed -n '1p' "$W/gate-$g.log" | sed "s/^/   $g: /"; done
+    done
   fi
 fi
 

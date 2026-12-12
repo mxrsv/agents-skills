@@ -1,150 +1,186 @@
 #!/usr/bin/env node
-// mock-gate.mjs <mock.html> [--spec spec.md] [--map JSON] [--themes dark,light] [--sizes regular,compact] [--model M] [--out gate.json]
-// Before/after gate: a different model than the one that drew the mock (Gemini through the
-// Antigravity CLI `agy`, the route the first before/after review used) compares today's screen with
-// the mock per screen × theme × size on grouping, ownership, hierarchy and finish, with the fixed
-// brief in mock-gate-brief.md. Writes gate.json next to the mock: verdict better | same | worse,
-// the mock hash it judged, and the evidence. "worse" needs major evidence from both images.
-// Why: on 2026-12-12 a Settings mock that was worse than the old screen passed every other check;
-// only a before/after comparison by another model caught it.
-//
-// The nearest DESIGN.md above the mock (or --design) goes into the brief as the app's design system.
-// Approved changes the judge must not count as worse: --spec <spec.md> (its "## Decisions" lines),
-// replaces.dropped entries with "owner OK", and replaces.kept ("control → where it lives now").
-// Pairs come from MOCK.replaces.map ({ "page=agents": ["accounts", "providers"] }) or --map.
-// BEFORE images: <mockdir>/before/<old screen>-<theme>-<size>.png (the repo capture tool).
-// AFTER images: shot here from the mock (state = first preset + the map's state).
-// Every image is copied and email-masked with Vision OCR before it leaves the machine; when OCR
-// is unavailable the gate refuses to send.
-// Exit: 0 better or same, 1 worse, 2 setup error (no pairs, missing images, model failure).
+// mock-gate.mjs <mock.html> [--spec spec.md] [--map JSON] [--themes dark,light] [--sizes regular,compact] [--model M]
+//               [--no-model] [--out gate.json]
+// Gate between drawing a mock and showing it, judged by a different model than the one that drew it
+// (Gemini through the Antigravity CLI `agy`) with a fixed brief, per screen × theme × size, with evidence.
+//   Redesign (MOCK.replaces set): BEFORE (today's screen) against AFTER (the mock) on grouping, ownership,
+//     hierarchy and finish, brief mock-gate-brief.md; verdict better | same | worse.
+//     Why: on 2026-12-12 a Settings mock worse than the old screen passed every other check.
+//   New screen (MOCK.replaces null): the mock against MOCK.siblings, the 1-2 existing screens closest in
+//     kind, on density, button tiers, spacing and grouping, brief mock-gate-fit-brief.md; verdict fits | differs.
+//     With no sibling (the first screen of a new app) MOCK.reference must name an external reference
+//     ({ name, src }); without one the gate stops and the owner is asked for it.
+//     Coverage, checked in the DOM before any model call: MOCK.covers ([what, state, selector]) must map every
+//     requirement line of the spec (its "## Requirements", else "## Decisions") and the states empty, loading,
+//     error, many and long to an element drawn in that state. "what" is a fragment of the requirement line
+//     (8+ characters) or the state name. A missing or undrawn one fails the gate. A state the screen can never
+//     show is covered as ['empty', 'n/a: <why>', null] and listed in gate.json.
+// Clipping is measured, not judged: layout-check.mjs runs on every AFTER/MOCK shot and its clipped text and
+// controls go into the brief with the pair.
+// The nearest DESIGN.md above the mock (or --design) goes into the brief. Approved changes the judge must not
+// count: --spec "## Decisions" lines, replaces.dropped entries with "owner OK", replaces.kept.
+// Pairs: MOCK.replaces.map ({ "page=agents": ["accounts"] }) or --map; for a new screen the default is the
+// first preset's state against every sibling. Old-screen images: <mockdir>/before/<name>-<theme>-<size>.png;
+// sibling images: <mockdir>/siblings/<name>-<theme>-<size>.png (the repo capture tool).
+// Every image is copied and email-masked with Vision OCR before it leaves the machine; without OCR the gate
+// refuses to send. --no-model runs only the measured parts (coverage, clipping).
+// Exit: 0 better, same or fits; 1 worse, differs or coverage missing; 2 setup error or the owner must name a reference.
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { HERE, SIZES, loadPlaywright, maskEmailsInPage, maskImage, mockHash, openMock, parseState, readMock } from './mock-lib.mjs';
+import { HERE, SIZES, loadPlaywright, maskEmailsInPage, maskImage, mockHash, openMock, parseState, readMock, stateQuery } from './mock-lib.mjs';
+import { checkPage } from './layout-check.mjs';
 
 const run = promisify(execFile);
 const argv = process.argv.slice(2);
 const flags = {}; const pos = [];
 for (let i = 0; i < argv.length; i += 1) {
+  if (argv[i] === '--no-model') { flags['no-model'] = true; continue; }
   if (argv[i].startsWith('--')) { flags[argv[i].slice(2)] = argv[i + 1]; i += 1; } else pos.push(argv[i]);
 }
 const die = (m) => { console.error(`❌ ${m}`); process.exit(2); };
-const file = resolve(pos[0] || die('usage: mock-gate.mjs <mock.html> [--map JSON] [--themes ..] [--sizes ..] [--model ..]'));
+const file = resolve(pos[0] || die('usage: mock-gate.mjs <mock.html> [--spec ..] [--map JSON] [--themes ..] [--sizes ..] [--model ..] [--no-model]'));
+if (!existsSync(file)) die(`no such file ${file}`);
 const dir = dirname(file);
+const live = !flags['no-model'];
 const model = flags.model || process.env.MOCK_GATE_MODEL || 'gemini-4-neon';
 const drawnBy = flags['drawn-by'] || 'claude';
 // The judge must not be the model family that drew the mock.
 const family = (m) => (/claude|opus|sonnet|haiku|fable/i.test(m) ? 'claude' : /gemini/i.test(m) ? 'gemini' : /gpt|codex|o\d/i.test(m) ? 'openai' : m);
-if (family(model) === family(drawnBy)) die(`gate model ${model} is the same family as the drawer (${drawnBy}); use a different model`);
+if (live && family(model) === family(drawnBy)) die(`gate model ${model} is the same family as the drawer (${drawnBy}); use a different model`);
 const agy = flags.agy || process.env.AGY_BIN || join(homedir(), '.gemini', 'bin', 'agy');
-if (!existsSync(agy)) die(`Antigravity CLI not found at ${agy} (set AGY_BIN)`);
+if (live && !existsSync(agy)) die(`Antigravity CLI not found at ${agy} (set AGY_BIN)`);
+// `agy -p` on a signed-out CLI opens Google sign-in in the browser on every call; `agy models` only exits
+// with "Please sign in", so check it first and stop instead of looping the OAuth page.
+if (live) {
+  const signedOut = await promisify(execFile)(agy, ['models'], { timeout: 30000 }).then(
+    () => false,
+    (e) => /please sign in|not signed in|authentication required/i.test(`${e.stderr || ''}${e.stdout || ''}`),
+  );
+  if (signedOut) die('Antigravity CLI is signed out: run `agy` once in a terminal to sign in, or set MOCK_GATE_LIVE=0');
+}
 const themes = (flags.themes || 'dark,light').split(',');
 const sizes = (flags.sizes || 'regular,compact').split(',');
 for (const s of sizes) if (!SIZES[s]) die(`unknown size ${s}`);
 
 const mock = readMock(file);
-const map = flags.map ? JSON.parse(flags.map) : mock.replaces?.map;
-if (!map || !Object.keys(map).length) die('no pairs: set MOCK.replaces.map ({ "page=agents": ["accounts"] }) or pass --map');
+const isNew = mock.replaces === null;
 const base = { ...(mock.presets?.[0]?.[1] || {}) };
 delete base.theme; delete base.size;
+const spec = flags.spec ? readFileSync(resolve(flags.spec), 'utf8') : '';
+const section = (name) => (spec.split(/^## /m).find((x) => new RegExp(`^${name}\\b`).test(x)) || '').split('\n').filter((l) => /^- /.test(l)).map((l) => l.slice(2).trim());
 
-const work = mkdtempSync(join(tmpdir(), 'mock-gate-'));
-const started = Date.now();
-const screens = [];
-const missing = [];
+// Pairs and the images they are judged against.
+let map = flags.map ? JSON.parse(flags.map) : mock.replaces?.map;
+let refDir = 'before';
+let reference = null;
+if (isNew) {
+  const sib = Array.isArray(mock.siblings) ? mock.siblings : [];
+  if (sib.length > 2) die('MOCK.siblings names one or two existing screens, closest in kind');
+  if (sib.length) refDir = 'siblings';
+  else if (mock.reference?.name && mock.reference?.src) reference = resolve(dir, mock.reference.src);
+  else die('new screen with no sibling: ask the owner for a named external reference, then set MOCK.reference = { name, src, keep }');
+  if (reference && live && !existsSync(reference)) die(`reference image not found: ${reference}`);
+  map ||= { [stateQuery(base)]: sib.length ? sib : [mock.reference.name] };
+}
+if (!map || !Object.keys(map).length) die('no pairs: set MOCK.replaces.map ({ "page=agents": ["accounts"] }) or pass --map');
+
+const screens = []; const missing = [];
 for (const [q, olds] of Object.entries(map)) {
   const pairs = [];
   for (const theme of themes) for (const size of sizes) {
-    const before = olds.map((o) => join(dir, 'before', `${o}-${theme}-${size}.png`));
+    const before = olds.map((o) => reference || join(dir, refDir, `${o}-${theme}-${size}.png`));
     before.filter((b) => !existsSync(b)).forEach((b) => missing.push(b));
     pairs.push({ state: q, olds, theme, size, before });
   }
   screens.push({ state: q, olds, pairs });
 }
-if (missing.length) { rmSync(work, { recursive: true, force: true }); die(`missing BEFORE images (capture them first):\n   ${missing.join('\n   ')}`); }
+if (missing.length && live) die(`missing ${isNew ? 'sibling' : 'BEFORE'} images (capture them first):\n   ${missing.join('\n   ')}`);
 
-// AFTER shots, then mask every image into the work folder.
-const { chromium } = await loadPlaywright(dir).catch((e) => { rmSync(work, { recursive: true, force: true }); die(e.message); });
+const work = mkdtempSync(join(tmpdir(), 'mock-gate-'));
+const cleanup = () => rmSync(work, { recursive: true, force: true });
+const started = Date.now();
+const { chromium } = await loadPlaywright(dir).catch((e) => { cleanup(); die(e.message); });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 2 });
+
+// Coverage (new screens): every requirement and required state maps to an element drawn in its state.
+const REQUIRED_STATES = ['empty', 'loading', 'error', 'many', 'long'];
+const coverage = { missing: [], undrawn: [] };
+if (isNew) {
+  const covers = Array.isArray(mock.covers) ? mock.covers : [];
+  const norm = (t) => String(t).toLowerCase().replace(/[`*_]/g, '').replace(/\s+/g, ' ');
+  const reqs = section('Requirements').length ? section('Requirements') : section('Decisions');
+  for (const r of reqs) if (!covers.some(([what]) => String(what).length >= 8 && norm(r).includes(norm(what)))) coverage.missing.push(`requirement: ${r.slice(0, 100)}`);
+  for (const st of REQUIRED_STATES) if (!covers.some(([what]) => what === st)) coverage.missing.push(`state: ${st}`);
+  for (const [what, q, sel] of covers) {
+    // ['empty', 'n/a: why this screen never shows it', null]: a state that cannot occur, with the reason.
+    if (sel === null && /^n\/a:\s*\S.{8,}/.test(String(q))) { coverage.notApplicable = [...(coverage.notApplicable || []), `${what}: ${q.slice(4).trim()}`]; continue; }
+    const st = parseState(q);
+    await openMock(page, file, { ...base, ...st }, { theme: st.theme || themes[0], size: st.size || sizes[0] });
+    const shown = await page.evaluate((s) => { const el = document.querySelector(`#stage ${s}`) || document.querySelector(s); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }, sel).catch(() => false);
+    if (!shown) coverage.undrawn.push(`${String(what).slice(0, 60)} → ${q} ${sel}`);
+  }
+}
+
+// AFTER shots with measured clipping, then mask every image into the work folder.
 let n = 0;
 for (const sc of screens) for (const p of sc.pairs) {
   n += 1;
   p.id = `p${n}`;
   await openMock(page, file, { ...base, ...parseState(sc.state) }, { theme: p.theme, size: p.size });
+  p.clipped = (await checkPage(page, '#stage')).clipped;
   await maskEmailsInPage(page);
+  if (!live) continue;
   const raw = join(work, `${p.id}-after.raw.png`);
   await page.locator('#stage').screenshot({ path: raw });
   p.afterFile = `${p.id}-after.png`;
   p.masked = maskImage(raw, join(work, p.afterFile));
   rmSync(raw);
   p.beforeFiles = p.before.map((b, i) => {
-    const name = `${p.id}-before-${p.olds[i]}.png`;
+    const name = `${p.id}-${isNew ? 'sibling' : 'before'}-${p.olds[i]}.png`;
     p.masked += maskImage(b, join(work, name));
     return name;
   });
 }
 await browser.close();
 
+const AXES = isNew ? ['density', 'tiers', 'spacing', 'grouping'] : ['grouping', 'ownership', 'hierarchy', 'finish'];
+const VERDICTS = isNew ? ['fits', 'differs'] : ['better', 'same', 'worse'];
+const SIDES = isNew ? ['sibling', 'mock'] : ['before', 'after'];
+const evidence = { axis: { type: 'string', enum: AXES }, severity: { type: 'string', enum: ['major', 'minor'] }, [SIDES[0]]: { type: 'string' }, [SIDES[1]]: { type: 'string' } };
+if (!isNew) evidence.direction = { type: 'string', enum: ['better', 'worse'] };
 const schema = {
   type: 'object',
-  properties: {
-    pairs: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string' },
-          verdict: { type: 'string', enum: ['better', 'same', 'worse'] },
-          axes: {
-            type: 'object',
-            properties: Object.fromEntries(['grouping', 'ownership', 'hierarchy', 'finish'].map((a) => [a, { type: 'string', enum: ['better', 'same', 'worse'] }])),
-            required: ['grouping', 'ownership', 'hierarchy', 'finish'],
-          },
-          evidence: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                axis: { type: 'string', enum: ['grouping', 'ownership', 'hierarchy', 'finish'] },
-                direction: { type: 'string', enum: ['better', 'worse'] },
-                severity: { type: 'string', enum: ['major', 'minor'] },
-                before: { type: 'string' },
-                after: { type: 'string' },
-              },
-              required: ['axis', 'direction', 'severity', 'before', 'after'],
-            },
-          },
-        },
-        required: ['id', 'verdict', 'axes', 'evidence'],
-      },
-    },
-  },
+  properties: { pairs: { type: 'array', items: { type: 'object', required: ['id', 'verdict', 'axes', 'evidence'], properties: {
+    id: { type: 'string' },
+    verdict: { type: 'string', enum: VERDICTS },
+    axes: { type: 'object', properties: Object.fromEntries(AXES.map((a) => [a, { type: 'string', enum: isNew ? ['fits', 'differs'] : ['better', 'same', 'worse'] }])), required: AXES },
+    evidence: { type: 'array', items: { type: 'object', properties: evidence, required: Object.keys(evidence) } },
+  } } } },
   required: ['pairs'],
 };
-const schemaFile = join(work, 'schema.json');
-writeFileSync(schemaFile, JSON.stringify(schema));
-const approved = [];
-if (flags.spec) {
-  const spec = readFileSync(resolve(flags.spec), 'utf8');
-  const sec = spec.split(/^## /m).find((x) => /^Decisions\b/.test(x)) || '';
-  approved.push(...sec.split('\n').filter((l) => /^- /.test(l)).map((l) => l.slice(2).trim()));
-}
+
+const approved = [...section('Decisions')];
 for (const d of mock.replaces?.dropped || []) if (/owner OK|chủ OK/i.test(d)) approved.push(`Dropped: ${d}`);
 for (const k of mock.replaces?.kept || []) approved.push(`Kept or moved: ${k}`);
 // The repo's design system, so its own patterns (ghost buttons, neutral switches) are not read as defects.
 let designFile = flags.design ? resolve(flags.design) : null;
 for (let d = dir; !designFile && d !== dirname(d); d = dirname(d)) if (existsSync(join(d, 'DESIGN.md'))) designFile = join(d, 'DESIGN.md');
 const design = designFile ? readFileSync(designFile, 'utf8') : 'None given.';
-const brief = readFileSync(join(HERE, 'mock-gate-brief.md'), 'utf8')
+const brief = readFileSync(join(HERE, isNew ? 'mock-gate-fit-brief.md' : 'mock-gate-brief.md'), 'utf8')
   .replace('{{APPROVED}}', approved.length ? approved.map((a) => `- ${a}`).join('\n') : '- None.')
   .replace('{{DESIGN}}', design);
+const clipLine = (p) => (p.clipped.length ? p.clipped.map((c) => `${c.kind} "${c.text}" cut ${c.cut}px`).join('; ') : 'none');
 
 async function judge(sc) {
-  const list = sc.pairs.map((p) => `- ${p.id} (${p.theme}, ${p.size}): BEFORE ${p.beforeFiles.join(' + ')}; AFTER ${p.afterFile}`).join('\n');
+  const [A, B] = isNew ? ['SIBLING', 'MOCK'] : ['BEFORE', 'AFTER'];
+  const list = sc.pairs.map((p) => `- ${p.id} (${p.theme}, ${p.size}): ${A} ${p.beforeFiles.join(' + ')}; ${B} ${p.afterFile}; clipped in ${B}: ${clipLine(p)}`).join('\n');
   const prompt = brief.replace('{{PAIRS}}', `Images are in ${work}.\n${list}`);
+  const schemaFile = join(work, 'schema.json');
+  writeFileSync(schemaFile, JSON.stringify(schema));
   let last = '';
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
@@ -153,42 +189,55 @@ async function judge(sc) {
       const out = JSON.parse(stdout);
       const so = out.structured_output || JSON.parse(out.response);
       const byId = new Map((so.pairs || []).map((x) => [x.id, x]));
-      if (sc.pairs.every((p) => byId.has(p.id))) return { byId, usage: out.usage, seconds: out.duration_seconds };
+      if (sc.pairs.every((p) => byId.has(p.id))) return { byId };
       last = `answer lacks pairs ${sc.pairs.filter((p) => !byId.has(p.id)).map((p) => p.id).join(', ')}`;
     } catch (e) { last = String(e.message || e).slice(0, 300); }
   }
   throw new Error(`model call failed for ${sc.state}: ${last}`);
 }
 
-let results;
-try { results = await Promise.all(screens.map(judge)); } catch (e) { rmSync(work, { recursive: true, force: true }); die(e.message); }
+let results = [];
+if (live) {
+  try { results = await Promise.all(screens.map(judge)); } catch (e) { cleanup(); die(e.message); }
+}
 
-// The script, not the model, applies the rule: only findings that describe both images count, and a pair is
-// worse when its major worse findings outnumber its major better ones (better the other way, else same).
+// The script, not the model, applies the rule: only findings that describe both images count.
+// Redesign: a pair is worse when its major worse findings outnumber its major better ones.
+// New screen: a pair differs when a major misfit stands.
 const has = (s) => typeof s === 'string' && s.trim().length > 3;
 const pairsOut = [];
 screens.forEach((sc, i) => sc.pairs.forEach((p) => {
-  const a = results[i].byId.get(p.id);
-  const ev = (a.evidence || []).filter((e) => has(e.before) && has(e.after));
-  const majorWorse = ev.filter((e) => e.direction === 'worse' && e.severity === 'major');
-  const majorBetter = ev.filter((e) => e.direction === 'better' && e.severity === 'major');
-  const net = majorWorse.length - majorBetter.length;
-  const verdict = net > 0 ? 'worse' : net < 0 ? 'better' : 'same';
-  pairsOut.push({ state: p.state, before: p.olds, theme: p.theme, size: p.size, verdict, modelVerdict: a.verdict, axes: a.axes, evidence: ev, masked: p.masked });
+  const a = live ? results[i].byId.get(p.id) : null;
+  const ev = (a?.evidence || []).filter((e) => has(e[SIDES[0]]) && has(e[SIDES[1]]));
+  let verdict = null;
+  if (a && isNew) verdict = ev.some((e) => e.severity === 'major') ? 'differs' : 'fits';
+  else if (a) {
+    const net = ev.filter((e) => e.direction === 'worse' && e.severity === 'major').length - ev.filter((e) => e.direction === 'better' && e.severity === 'major').length;
+    verdict = net > 0 ? 'worse' : net < 0 ? 'better' : 'same';
+  }
+  pairsOut.push({ state: p.state, [isNew ? 'siblings' : 'before']: p.olds, theme: p.theme, size: p.size, verdict, modelVerdict: a?.verdict, axes: a?.axes, evidence: ev, clipped: p.clipped, masked: p.masked });
 }));
-const verdict = pairsOut.some((p) => p.verdict === 'worse') ? 'worse'
-  : pairsOut.filter((p) => p.verdict === 'better').length * 2 >= pairsOut.length ? 'better' : 'same';
+const covered = !coverage.missing.length && !coverage.undrawn.length;
+let verdict;
+if (!live) verdict = isNew && !covered ? 'differs' : 'unjudged';
+else if (isNew) verdict = !covered || pairsOut.some((p) => p.verdict === 'differs') ? 'differs' : 'fits';
+else verdict = pairsOut.some((p) => p.verdict === 'worse') ? 'worse' : pairsOut.filter((p) => p.verdict === 'better').length * 2 >= pairsOut.length ? 'better' : 'same';
 const seconds = Math.round((Date.now() - started) / 1000);
-const report = { mock: basename(file), hash: mockHash(file), verdict, model, drawnBy, brief: 'mock-gate-brief.md', approved: approved.length, design: designFile ? basename(dirname(designFile)) + '/DESIGN.md' : null, ranAt: new Date().toISOString(), seconds, pairs: pairsOut };
+const report = { mock: basename(file), hash: mockHash(file), mode: isNew ? 'new-screen' : 'redesign', verdict, model: live ? model : null, drawnBy,
+  brief: isNew ? 'mock-gate-fit-brief.md' : 'mock-gate-brief.md', approved: approved.length, design: designFile ? `${basename(dirname(designFile))}/DESIGN.md` : null,
+  ...(isNew ? { coverage, reference: reference ? mock.reference.name : null } : {}), ranAt: new Date().toISOString(), seconds, pairs: pairsOut };
 const outFile = resolve(flags.out || join(dir, 'gate.json'));
-writeFileSync(outFile, `${JSON.stringify(report, null, 1)}\n`);
-rmSync(work, { recursive: true, force: true });
+if (live) writeFileSync(outFile, `${JSON.stringify(report, null, 1)}\n`);
+cleanup();
 
-const icon = { better: '✅', same: '✅', worse: '❌' }[verdict];
-console.log(`${icon} gate ${verdict} (${model}, ${pairsOut.length} pairs, ${seconds}s) → ${outFile}`);
+const bad = ['worse', 'differs'].includes(verdict);
+console.log(`${bad ? '❌' : '✅'} gate ${verdict} (${isNew ? 'new screen' : 'redesign'}, ${live ? model : 'no model'}, ${pairsOut.length} pairs, ${seconds}s)${live ? ` → ${outFile}` : ''}`);
+for (const m of coverage.missing) console.log(`   - not covered: ${m}`);
+for (const m of coverage.undrawn) console.log(`   - covered but not drawn: ${m}`);
 for (const p of pairsOut) {
-  console.log(`   ${p.verdict.padEnd(6)} ${p.state} vs ${p.before.join('+')} · ${p.theme} ${p.size}`);
-  for (const e of p.evidence.filter((x) => x.direction === 'worse' && x.severity === 'major').slice(0, 3))
-    console.log(`      - ${e.axis}: BEFORE ${e.before.slice(0, 110)} | AFTER ${e.after.slice(0, 110)}`);
+  const clip = p.clipped.length ? ` · clipped: ${p.clipped.map((c) => `"${c.text.slice(0, 30)}"`).join(', ')}` : '';
+  console.log(`   ${String(p.verdict ?? '-').padEnd(7)} ${p.state} vs ${(p.before || p.siblings).join('+')} · ${p.theme} ${p.size}${clip}`);
+  for (const e of p.evidence.filter((x) => x.severity === 'major' && (isNew || x.direction === 'worse')).slice(0, 3))
+    console.log(`      - ${e.axis}: ${SIDES[0].toUpperCase()} ${e[SIDES[0]].slice(0, 110)} | ${SIDES[1].toUpperCase()} ${e[SIDES[1]].slice(0, 110)}`);
 }
-process.exit(verdict === 'worse' ? 1 : 0);
+process.exit(bad ? 1 : 0);

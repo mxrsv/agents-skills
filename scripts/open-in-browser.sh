@@ -4,7 +4,7 @@
 # A mock (<html data-mock-shell>) opens only when, for that exact file:
 #   1. scripts/check-mock-shell.sh passes (shell, declaration, render, CSS lint, inventory for redesigns);
 #   2. scripts/mock-stamp.sh --check passes (reviewed, and not changed since the review);
-#   3. for a redesign (MOCK.replaces set): gate.json next to it judged this hash and is not "worse".
+#   3. gate.json next to it judged this hash and is not "worse" (redesign) or "differs" (new screen).
 # Otherwise it prints why and opens nothing. Why: a mock that dropped six features and looked worse
 # than the old screen reached the owner on 2026-12-12.
 # Usage: open-in-browser.sh <path-or-url> [...]
@@ -24,12 +24,11 @@ gate_mock() { # gate_mock <file>: 0 when the mock may be shown
     import { mockHash, readMock } from "'"$S"'/mock-lib.mjs";
     const f = process.argv[1];
     let m; try { m = readMock(f); } catch (e) { console.log(`MOCK declaration unreadable: ${e.message}`); process.exit(1); }
-    if (!m.replaces) process.exit(0);
     const g = join(dirname(f), "gate.json");
-    if (!existsSync(g)) { console.log("no gate.json: run scripts/mock-gate.mjs (before/after gate for redesigns)"); process.exit(1); }
+    if (!existsSync(g)) { console.log(`no gate.json: run scripts/mock-gate.mjs (${m.replaces ? "before/after gate" : "fit gate for a new screen"})`); process.exit(1); }
     const j = JSON.parse(readFileSync(g, "utf8"));
     if (j.hash !== mockHash(f)) { console.log(`gate.json judged ${j.hash}, the mock is now ${mockHash(f)}: run mock-gate.mjs again`); process.exit(1); }
-    if (j.verdict === "worse") { console.log(`gate verdict worse (${j.model}): fix the evidence in gate.json, then re-run`); process.exit(1); }
+    if (j.verdict === "worse" || j.verdict === "differs") { console.log(`gate verdict ${j.verdict} (${j.model}): fix the evidence in gate.json, then re-run`); process.exit(1); }
   ' "$f" 2>&1) || why+=("$gate")
   [ ${#why[@]} -eq 0 ] && return 0
   echo "⛔ not opening $f:" >&2
