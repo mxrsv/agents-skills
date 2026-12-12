@@ -65,5 +65,5 @@ Report concisely: confirmed cause or unverified hypothesis, supporting evidence,
 
 - The skill grants no additional permissions. Read-only reviews must not edit code, add instrumentation, or run checks that write state. Use inspection and existing evidence; state any limits.
 - Keep credentials in environment variables and redact secrets and sensitive payloads from displayed commands, logs, and captured artifacts. Capture only the data needed for the diagnosis.
-- A dev server or headless browser may run when the commanded task needs it to reproduce or verify (`rules/core/workflow.md`, Done check). Computer Use and servers kept off in `rules/core/mcp-catalog.md` need the owner's ask in the current task; continue permitted independent work meanwhile.
+- A dev server or headless browser may run when the commanded task needs it to reproduce or verify (`rules/core/workflow.md`, Done check). Computer Use and servers kept off in `~/.claude/rules-on-demand/mcp-catalog.md` need the owner's ask in the current task; continue permitted independent work meanwhile.
 - Use the session scratchpad for throwaway harnesses, replay payloads, and modified HITL scripts. Do not change production data or instrumentation, reset shared state, or switch the shared checkout for bisection without the required scope and authorization.
