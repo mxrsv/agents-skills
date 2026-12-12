@@ -244,6 +244,7 @@ Under the [documentation rules](rules/core/docs.md), the conversation supplies g
 | [`design-system`](skills/design-system/SKILL.md) | Extract tokens into `DESIGN.md` + preview, score UI on 10 dimensions, flag AI slop |
 | [`make-interfaces-feel-better`](skills/make-interfaces-feel-better/SKILL.md) | Polish details: concentric radius, optical alignment, `tabular-nums`, transitions, hit areas |
 | [`frontend-design-direction`](skills/frontend-design-direction/SKILL.md) | Design direction + contract before UI code, rendered gate via `check-evidence.js` |
+| [`stitch-extract-design-md`](skills/stitch-extract-design-md/SKILL.md) | `DESIGN.md` from a repo's source or a live URL; run it outside product repos, and take structure, not brand, from reference sites |
 | [`quality-gates`](skills/quality-gates/SKILL.md)                           | UI + code quality gates: study, probe, lint gates, primitives, state sheets, UI review |
 | [`shadcn`](skills/shadcn/SKILL.md)                                         | shadcn/ui components, registries, chat UI      |
 
@@ -282,6 +283,7 @@ Installed under `~/.agents/skills` and symlinked into Claude Code / Codex. The C
 | [`production-audit`](skills/production-audit/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
 | [`make-interfaces-feel-better`](skills/make-interfaces-feel-better/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
 | [`frontend-design-direction`](skills/frontend-design-direction/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
+| [`stitch-extract-design-md`](skills/stitch-extract-design-md/SKILL.md) | [google-labs-code/stitch-skills](https://github.com/google-labs-code/stitch-skills) |
 | [`diagnosing-bugs`](skills/diagnosing-bugs/SKILL.md)             | [mattpocock/skills](https://github.com/mattpocock/skills)                                       |
 | [`research`](skills/research/SKILL.md) | [mattpocock/skills](https://github.com/mattpocock/skills) |
 | [`shadcn`](skills/shadcn/SKILL.md)                               | [shadcn-ui/ui](https://github.com/shadcn-ui/ui)                                                 |
