@@ -1,0 +1,8 @@
+#!/bin/sh
+# Installed with: git -C ~/.claude config core.hooksPath scripts/git-hooks
+# After every commit in ~/.claude: re-render the generated rule copies (~/.codex/AGENTS.md, ~/.gemini/GEMINI.md)
+# and warn when a rule file grew past its word budget. Never blocks or undoes the commit.
+root=$(git rev-parse --show-toplevel)
+bash "$root/scripts/render-agent-rules.sh" || echo "⚠️ post-commit: render-agent-rules.sh failed; fix it and run it by hand" >&2
+bash "$root/scripts/rule-budget.sh" >/dev/null 2>&1 || bash "$root/scripts/rule-budget.sh" | grep -E '❌|always-loaded' >&2
+exit 0

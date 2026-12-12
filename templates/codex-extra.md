@@ -1,5 +1,5 @@
 <codex_sync>
-- `~/.codex/AGENTS.md` is generated from CLAUDE.md + the active output style + rules + this file; after editing the sources, run `~/.claude/scripts/render-agent-rules.sh` to sync.
+- `~/.codex/AGENTS.md` is generated from CLAUDE.md + the active output style + rules + this file by `~/.claude/scripts/render-agent-rules.sh`; a git post-commit hook in `~/.claude` re-renders it after every commit. Never edit it here; `render-agent-rules.sh --check` fails on a hand edit or a stale copy.
 - Primary skills: source is `~/.claude/skills/<x>` (git), `~/.agents/skills/<x>` is a symlink to it — Codex reads `~/.agents/skills` natively, invoked as `$name`. After adding / renaming a skill, run `~/.claude/scripts/sync-agents-skills.sh`; `--check` to detect drift.
 </codex_sync>
 

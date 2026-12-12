@@ -1,80 +1,178 @@
 #!/usr/bin/env bash
-# Sinh bộ luật dạng văn bản từ nguồn canonical ~/.claude/CLAUDE.md + output style đang bật + rules/core/ + rules/docs/,
-# nối thêm phần riêng của từng đích ở templates/<đích>-extra.md:
-#   (không tham số)  → ghi ~/.codex/AGENTS.md (+ codex-extra.md).
-#   --cloud          → in ra stdout một setup script cho cloud environment ở claude.ai/code (+ cloud-extra.md).
-#                      Script đó ghi ~/.claude/CLAUDE.md trong VM (docs: "Add personal preferences without
-#                      committing to the repo") cùng các file mà luật trỏ tới theo path (CLOUD_FILES).
-#                      Dùng: render-agent-rules.sh --cloud | pbcopy → dán vào ô Setup script của environment.
-# Chạy lại mỗi khi rules đổi. KHÔNG sửa tay file đích — mọi sửa sẽ bị ghi đè;
-# nội dung riêng cho từng đích phải nằm ở templates/<đích>-extra.md (được git track).
-set -eu
-SRC="$HOME/.claude"
-# Header riêng của từng đích; phần thân dùng chung.
-if [ "${1:-}" = "--cloud" ]; then
-  TARGET=cloud
-  GENERATED_NOTE="--cloud on the owner's machine — do NOT edit here."
-  PLATFORM_NOTE="> **Platform limit:** a cloud session only receives the TEXT layer. Hooks from the owner's
-> \`~/.claude/settings.json\` (e.g. \`file-guard.sh\`) do not run here. Follow the docs rules below by discipline."
-else
-  TARGET=codex
-  GENERATED_NOTE="— do NOT edit by hand."
-  PLATFORM_NOTE="> **Platform limit:** Codex only receives the TEXT layer. Claude Code's \`file-guard.sh\` hook
-> does not run here. Follow the docs rules below by discipline, not by enforcement."
-fi
-EXTRA="$SRC/templates/$TARGET-extra.md"
-OUT="$HOME/.codex/AGENTS.md"
-# File luật nhắc tới bằng path nhưng không nối vào CLAUDE.md (template, rules nạp theo path) — chép nguyên vào VM.
-CLOUD_FILES="rules/frontend.md skills/task-workflow/SKILL.md templates/mock-shell.html scripts/check-mock-shell.sh"
+# Render the owner's text rules for agents that cannot read ~/.claude natively, from one source:
+# ~/.claude/CLAUDE.md + the active output style + rules/ + templates/<target>-extra.md.
+#   (no args)  write every local target: ~/.codex/AGENTS.md (codex) and ~/.gemini/GEMINI.md (gemini, read by
+#              Antigravity as its global rule; verified with agy 1.5.21 on 2026-12-12).
+#   --check    write nothing; exit 1 when a local target is missing, hand-edited or behind its sources.
+#   --cloud    print a setup script for a claude.ai/code cloud environment on stdout (+ cloud-extra.md).
+#              It writes ~/.claude/CLAUDE.md in the VM plus the files the rules point to (CLOUD_FILES).
+#              Use: render-agent-rules.sh --cloud | pbcopy → paste into the environment's Setup script.
+# The git post-commit hook (scripts/git-hooks/post-commit) runs this after every commit in ~/.claude.
+# Never edit a target by hand: target-only text belongs in templates/<target>-extra.md (tracked).
+# Each target's line 2 records the source revision and the sha256 of everything below the header;
+# --check re-renders and compares, so a hand edit and a stale copy both fail.
+set -euo pipefail
+SRC="${AGENT_RULES_SRC:-$HOME/.claude}"
+MODE=write
+case "${1:-}" in
+  --check) MODE=check ;;
+  --cloud) MODE=cloud ;;
+  "") ;;
+  *) echo "usage: $0 [--check | --cloud]" >&2; exit 2 ;;
+esac
 EOF_MARK="__AGENT_RULES_EOF__"
-# Output style đang bật (settings.json → outputStyle, khớp với `name:` trong output-styles/*.md).
-# Codex và cloud session không đọc output style của máy này nên thân style được nối thẳng vào bộ luật.
+# Files the cloud rules point to by path but do not inline; copied verbatim into the VM.
+CLOUD_FILES="rules/frontend.md skills/task-workflow/SKILL.md templates/mock-shell.html scripts/check-mock-shell.sh"
+# Antigravity truncates a rule file over 24,000 bytes on a line boundary; refuse instead of losing the tail.
+GEMINI_MAX_BYTES=24000
+
+# Active output style (settings.json → outputStyle, matched against `name:` in output-styles/*.md).
+# Codex, Antigravity and cloud sessions do not read this machine's output style, so its body is inlined.
 STYLE_NAME=$(jq -r '.outputStyle // empty' "$SRC/settings.json" 2>/dev/null || true)
 STYLE_FILE=""
 [ -n "$STYLE_NAME" ] && STYLE_FILE=$(grep -lx "name: $STYLE_NAME" "$SRC"/output-styles/*.md 2>/dev/null | head -1 || true)
-[ -f "$EXTRA" ] || { echo "❌ thiếu $EXTRA — dừng để không mất phần riêng của $TARGET" >&2; exit 1; }
-# Bỏ block YAML frontmatter đầu file (--- ... ---) nếu có.
+
 strip_frontmatter() {
   awk 'NR==1 && $0=="---" { infm=1; next } infm && $0=="---" { infm=0; next } !infm' "$1"
 }
+# True when the file's frontmatter has `paths:` (Claude Code loads it only when a matching file is read).
+is_path_scoped() {
+  awk 'NR==1 { if ($0 != "---") exit 1; next } $0 == "---" { exit 1 } /^paths:/ { found=1; exit 0 } END { exit !found }' "$1"
+}
+# "`a`, `b`" from a path-scoped file's `paths:` list.
+paths_of() {
+  awk 'NR==1 { next } $0 == "---" { exit } /^  - / { sub(/^  - /, ""); gsub(/"/, ""); printf "%s`%s`", sep, $0; sep=", " }' "$1"
+}
 
-render_rules() {
-  echo "<!-- GENERATED by ~/.claude/scripts/render-agent-rules.sh $GENERATED_NOTE -->"
-  echo "<!-- Source: ~/.claude/CLAUDE.md + active output style + rules/core/*.md + rules/docs/*.md + rules/frontend.md + templates/$TARGET-extra.md -->"
+# Rule files inlined per target. codex/cloud get every rule as text (Codex has no path-scoped loading);
+# gemini gets only the always-loaded ones (24 KB cap) plus a generated list of the path-scoped files to read.
+inlined_files() {
+  for f in "$SRC"/rules/core/*.md "$SRC"/rules/docs/*.md "$SRC"/rules/frontend.md; do
+    [ -f "$f" ] || continue
+    if [ "$1" = gemini ] && is_path_scoped "$f"; then continue; fi
+    echo "$f"
+  done
+}
+
+target_out() {
+  case "$1" in
+    codex) echo "$HOME/.codex/AGENTS.md" ;;
+    gemini) echo "$HOME/.gemini/GEMINI.md" ;;
+  esac
+}
+
+platform_note() {
+  case "$1" in
+    codex) printf '%s\n' "> **Platform limit:** Codex only receives the TEXT layer. Claude Code's \`file-guard.sh\` hook" \
+      "> does not run here. Follow the docs rules below by discipline, not by enforcement." ;;
+    gemini) printf '%s\n' "> **Platform limit:** Antigravity only receives the TEXT layer of the owner's Claude Code rules." \
+      "> Path-scoped rules are not inlined (Antigravity caps a rule file at 24 KB); read them as listed at the end." ;;
+    cloud) printf '%s\n' "> **Platform limit:** a cloud session only receives the TEXT layer. Hooks from the owner's" \
+      "> \`~/.claude/settings.json\` (e.g. \`file-guard.sh\`) do not run here. Follow the docs rules below by discipline." ;;
+  esac
+}
+
+# Everything below the two header lines; its sha256 goes into the header.
+render_body() {
+  target=$1
+  extra="$SRC/templates/$target-extra.md"
+  [ -f "$extra" ] || { echo "❌ missing $extra — stopping so $target keeps its own section" >&2; exit 1; }
   echo
-  echo "$PLATFORM_NOTE"
+  platform_note "$target"
   echo
   cat "$SRC/CLAUDE.md"
   if [ -n "$STYLE_FILE" ]; then
     echo; echo "---"; echo
     strip_frontmatter "$STYLE_FILE"
   fi
-  # Codex và cloud nhận toàn bộ luật dạng văn bản — rules/docs/ (nạp theo path ở Claude Code local)
-  # được nối luôn vào đây, bỏ frontmatter.
-  for f in "$SRC"/rules/core/*.md "$SRC"/rules/docs/*.md "$SRC"/rules/frontend.md; do
-    [ -f "$f" ] || continue
+  for f in $(inlined_files "$target"); do
     echo; echo "---"; echo
     strip_frontmatter "$f"
   done
+  if [ "$target" = gemini ]; then
+    echo; echo "---"; echo
+    echo "# Path-scoped rules (not inlined)"
+    echo
+    echo "Before reading or editing a file that matches, read the rule file in full and follow it."
+    echo
+    for f in "$SRC"/rules/core/*.md "$SRC"/rules/docs/*.md "$SRC"/rules/*.md; do
+      [ -f "$f" ] && is_path_scoped "$f" || continue
+      echo "- $(paths_of "$f") → \`~/.claude/${f#"$SRC"/}\`"
+    done
+  fi
   echo; echo "---"; echo
-  cat "$EXTRA"
+  cat "$extra"
 }
 
-# In một lệnh heredoc ghi nội dung stdin vào $HOME/.claude/<$1> khi setup script chạy.
+source_rev() {
+  rev=$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null || echo none)
+  if [ -n "$(git -C "$SRC" status --porcelain -- rules rules-on-demand templates output-styles 2>/dev/null)" ]; then
+    rev="$rev+uncommitted"
+  fi
+  echo "$rev"
+}
+
+sha_of() { shasum -a 256 | cut -c1-16; }
+
+# Full file: two header lines + body.
+render_file() {
+  body=$(mktemp "${TMPDIR:-/tmp}/agent-rules-body.XXXXXX")
+  render_body "$1" > "$body"
+  echo "<!-- GENERATED by ~/.claude/scripts/render-agent-rules.sh — do NOT edit by hand; edit ~/.claude and commit (the post-commit hook re-renders). -->"
+  echo "<!-- source-rev: $(source_rev) · content-sha256: $(sha_of < "$body") · sources: CLAUDE.md, output style, rules/, templates/$1-extra.md -->"
+  cat "$body"
+  rm -f "$body"
+}
+
+check_target() {
+  target=$1; out=$(target_out "$target")
+  [ -f "$out" ] || { echo "❌ $target: $out is missing — run render-agent-rules.sh"; return 1; }
+  want=$(render_body "$target" | sha_of)
+  recorded=$(sed -n 2p "$out" | sed -n 's/.*content-sha256: \([0-9a-f]*\).*/\1/p')
+  actual=$(tail -n +3 "$out" | sha_of)
+  rev=$(sed -n 2p "$out" | sed -n 's/.*source-rev: \([^ ]*\).*/\1/p')
+  if [ -z "$recorded" ]; then
+    echo "❌ $target: $out has no content hash (rendered by an older script) — run render-agent-rules.sh"; return 1
+  elif [ "$actual" != "$recorded" ]; then
+    echo "❌ $target: $out was edited by hand (body hash $actual ≠ recorded $recorded) — run render-agent-rules.sh"; return 1
+  elif [ "$want" != "$recorded" ]; then
+    echo "❌ $target: $out is stale (rendered from $rev; sources changed since) — run render-agent-rules.sh"; return 1
+  fi
+  echo "✅ $target: $out matches its sources (rendered from $rev)"
+}
+
+write_target() {
+  target=$1; out=$(target_out "$target")
+  mkdir -p "$(dirname "$out")"
+  tmp_out=$(mktemp "${out}.tmp.XXXXXX")
+  trap 'rm -f "$tmp_out"' EXIT
+  render_file "$target" > "$tmp_out"
+  size=$(wc -c < "$tmp_out" | tr -d ' ')
+  if [ "$target" = gemini ] && [ "$size" -gt "$GEMINI_MAX_BYTES" ]; then
+    echo "❌ gemini: $size bytes > $GEMINI_MAX_BYTES; Antigravity would cut the tail. Shorten the always-loaded rules." >&2
+    exit 1
+  fi
+  chmod 0644 "$tmp_out"
+  mv "$tmp_out" "$out"
+  trap - EXIT
+  echo "✅ wrote $out ($(wc -l < "$out" | tr -d ' ') lines, $size bytes)"
+}
+
+# One heredoc command that writes stdin to $HOME/.claude/<$1> when the setup script runs.
 emit_file() {
   body=$(cat)
   if printf '%s\n' "$body" | grep -qx "$EOF_MARK"; then
-    echo "❌ $1 chứa dòng $EOF_MARK — đổi EOF_MARK" >&2; exit 1
+    echo "❌ $1 contains the line $EOF_MARK — change EOF_MARK" >&2; exit 1
   fi
   printf 'mkdir -p "$HOME/.claude/%s"\n' "$(dirname "$1")"
   printf "cat > \"\$HOME/.claude/%s\" <<'%s'\n%s\n%s\n" "$1" "$EOF_MARK" "$body" "$EOF_MARK"
 }
 
 render_cloud_setup() {
-  rules=$(render_rules)
+  rules=$(render_file cloud)
   echo "#!/bin/bash"
   echo "# GENERATED by ~/.claude/scripts/render-agent-rules.sh --cloud — re-render and paste again instead of editing."
-  echo "# Rules bundle $(printf '%s\n' "$rules" | shasum -a 256 | cut -c1-12): the hash changes with the content, so a new paste rebuilds the environment cache."
+  echo "# Rules bundle $(printf '%s\n' "$rules" | sed -n 2p | sed -n 's/.*content-sha256: \([0-9a-f]*\).*/\1/p'): the hash changes with the content, so a new paste rebuilds the environment cache."
   printf '%s\n' "$rules" | emit_file CLAUDE.md
   for f in $CLOUD_FILES; do
     emit_file "$f" < "$SRC/$f"
@@ -82,24 +180,21 @@ render_cloud_setup() {
   echo 'echo "✅ wrote ~/.claude/CLAUDE.md and rule files for cloud sessions"'
 }
 
-cleanup() { rm -f "$tmp_out"; }
-
-if [ "$TARGET" = cloud ]; then
-  # Render hết vào file tạm rồi mới in, để lỗi giữa chừng không để lại script cụt trong clipboard.
-  tmp_out=$(mktemp "${TMPDIR:-/tmp}/agent-rules.XXXXXX")
-  trap cleanup EXIT
-  render_cloud_setup > "$tmp_out"
-  cat "$tmp_out"
-  echo "✅ đã in setup script cho cloud ($(wc -c < "$tmp_out" | tr -d ' ') byte) — dán vào Setup script của environment" >&2
-  exit 0
-fi
-
-mkdir -p "$(dirname "$OUT")"
-tmp_out=$(mktemp "${OUT}.tmp.XXXXXX")
-trap cleanup EXIT
-render_rules > "$tmp_out"
-chmod 0644 "$tmp_out"
-mv "$tmp_out" "$OUT"
-trap - EXIT
-
-echo "✅ đã sinh $OUT ($(wc -l < "$OUT" | tr -d ' ') dòng)"
+case "$MODE" in
+  cloud)
+    # Render into a temp file first so a mid-way error never leaves a cut-off script in the clipboard.
+    tmp_out=$(mktemp "${TMPDIR:-/tmp}/agent-rules.XXXXXX")
+    trap 'rm -f "$tmp_out"' EXIT
+    render_cloud_setup > "$tmp_out"
+    cat "$tmp_out"
+    echo "✅ printed the cloud setup script ($(wc -c < "$tmp_out" | tr -d ' ') bytes) — paste it into the environment's Setup script" >&2
+    ;;
+  check)
+    rc=0
+    for t in codex gemini; do check_target "$t" || rc=1; done
+    exit $rc
+    ;;
+  write)
+    for t in codex gemini; do write_target "$t"; done
+    ;;
+esac

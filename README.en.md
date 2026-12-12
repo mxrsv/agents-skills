@@ -15,8 +15,9 @@ flowchart TD
     S --> K["skills/<br/>loaded when a task matches"]
     S --> AG["agents/<br/>subagents on demand"]
     WR["Write"] --> H["hooks/file-guard.sh<br/>warns on junk names / oversized files"]
-    subgraph CX["Codex / Cursor"]
-        G["scripts/render-agent-rules.sh"] --> X["~/.codex/AGENTS.md"]
+    subgraph CX["Codex / Cursor / Antigravity"]
+        G["scripts/render-agent-rules.sh<br/>run by the git post-commit hook"] --> X["~/.codex/AGENTS.md"]
+        G --> GM["~/.gemini/GEMINI.md"]
         L["~/.agents/skills"]
     end
     subgraph CL["Cloud session (claude.ai/code)"]
@@ -259,6 +260,10 @@ Under the [documentation rules](rules/core/docs.md), the conversation supplies g
 
 Self-authored skills under `skills/` are the **source of truth** (git-tracked). [`scripts/sync-agents-skills.sh`](scripts/sync-agents-skills.sh) creates `~/.agents/skills/<x> → ~/.claude/skills/<x>` symlinks for every git-tracked skill; Codex reads `~/.agents/skills` natively and follows symlinks, so Claude Code, Codex and Cursor all use the same copy — no more drifting duplicates. Codex invokes a skill as `$name` instead of `/name`. Run with `--check` to detect drift: missing symlinks, frontmatter keys no harness reads, same-name copies in `~/.codex/skills`.
 
+### Rules for Codex and Antigravity
+
+Neither agent reads `~/.claude/rules`, so [`scripts/render-agent-rules.sh`](scripts/render-agent-rules.sh) renders one text copy per agent from `CLAUDE.md`, the active output style, `rules/` and `templates/<target>-extra.md`: `~/.codex/AGENTS.md` inlines every rule; `~/.gemini/GEMINI.md` (Antigravity's global rule, capped at 24,000 bytes) inlines the always-loaded rules and lists the path-scoped ones to read. Line 2 of each copy records the source revision and a content hash. The git post-commit hook in [`scripts/git-hooks/`](scripts/git-hooks/) re-renders after every commit (install once: `git config core.hooksPath scripts/git-hooks`); `render-agent-rules.sh --check` exits 1 on a stale or hand-edited copy. [`scripts/rule-budget.sh`](scripts/rule-budget.sh) keeps each rule file's word count at or below [`scripts/rule-budget.baseline`](scripts/rule-budget.baseline) (target: 1,500 always-loaded words).
+
 ### Cloud sessions (claude.ai/code, routines)
 
 Cloud sessions don't read your local `~/.claude`. [`scripts/render-agent-rules.sh`](scripts/render-agent-rules.sh) `--cloud | pbcopy` prints a self-contained setup script: it writes `~/.claude/CLAUDE.md` in the VM (the same bundle as Codex plus [`templates/cloud-extra.md`](templates/cloud-extra.md)) and the templates / rules the bundle points to by path. Paste it into the environment's **Setup script** field (append to any existing script, don't replace it), then run `/context` in a fresh cloud session and look for `/root/.claude/CLAUDE.md` under Memory files. The environment is cached for about 7 days; after changing the rules, render and paste again — the hash line changes with the content, so the cache rebuilds. Local skills don't reach the cloud; enable the ones you need on your claude.ai account.
@@ -294,4 +299,5 @@ Installed under `~/.agents/skills` and symlinked into Claude Code / Codex. The C
 | Path                                                               | What                                                                                     |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | [`rules/core/`](rules/core/)                                       | Workflow (always loaded) and docs rules (path-scoped) |
+| [`rules-on-demand/`](rules-on-demand/)                             | Read only when the Map in `CLAUDE.md` says so: marketing moments (TinySift work), MCP servers kept off |
 | [`hooks/file-guard.sh`](hooks/file-guard.sh)                       | Blocks junk filenames; warns on oversized / misplaced files                              |
