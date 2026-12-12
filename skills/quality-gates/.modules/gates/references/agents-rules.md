@@ -22,7 +22,7 @@ yet (skill `write-rule`). Keep the global rule name in the commit that adds it.
   its class recipe, `<headless library>` or `<icon package>`; oxlint rejects those imports.
   Do not dress a bare `<button>`, `<input>`, `<select>` or `<textarea>` as a control that
   exists; a raw element is right for a row, tab, resize handle, swatch or editor surface.
-- **R<n>. A surface on the preset uses its theme.** ("One scale per app", "No focus ring" in `kyant-ui-rules`) Colours are the preset's semantic
+- **R<n>. A surface on the preset uses its theme.** ("One scale per app", "Focus ring only for the keyboard" in `rules/frontend.md`) Colours are the preset's semantic
   tokens; values sit on the theme scale and only layout takes an arbitrary value; classes are
   static strings; a focus or selection mark stays inside its element. Global CSS holds only
   what classes cannot say; a static inline `style` is a class. Legacy files exempted by name

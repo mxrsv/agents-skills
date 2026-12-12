@@ -11,7 +11,7 @@ costs context. Read the chosen module's `SKILL.md` in full and follow it as if i
 directly; paths inside a module (`scripts/…`, `assets/…`, `references/…`) are relative to that
 module's folder. Never invoke a module through the Skill tool — it is not registered.
 
-The rules these modules serve: repo controls, no focus ring, interactive states, one scale, little motion and the owner-runtime check in skill
+The rules these modules serve: repo controls, a focus ring only for the keyboard, interactive states, one scale, little motion and the owner-runtime check in skill
 `kyant-ui-rules` (summary in `~/.claude/rules/frontend.md`). Which check
 enforces which rule: [`references/rule-map.md`](references/rule-map.md). Traps already measured:
 [`references/lessons.md`](references/lessons.md) — read it before configuring anything.

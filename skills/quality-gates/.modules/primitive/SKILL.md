@@ -57,7 +57,7 @@ surfaces, where behaviour or geometry differs by design.
 
 ## 6. States
 
-Focus, selection, hover and disabled are part of the contract ("No focus ring", "Every interactive element shows it" in `kyant-ui-rules`). Keep indicators inside the
+Focus, selection, hover and disabled are part of the contract ("Focus ring only for the keyboard", "Every interactive element shows it" in `rules/frontend.md`). Keep indicators inside the
 element where an ancestor may clip; prove a change with module `states` on light and dark —
 `ring-inset` alone faded to nothing on a filled control with a translucent ring colour
 (`../../references/lessons.md`).
