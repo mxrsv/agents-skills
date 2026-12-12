@@ -48,7 +48,7 @@ Read this before drawing a new mock or file. Check each surface against the sect
 - **One real icon library.** One set, one stroke and weight, licence known. No emoji, no ASCII stand-ins (`>_`, plain arrows). Entities with a logo (agents, tools, providers) show the logo. A mock draws icons from the same library and notes the symbol name; a hand-drawn stand-in is labelled as one.
 - **No AI-sparkle icon, no native tooltip.** Pick an icon for the action itself (a bot for agent work, a shield for an automatic mode), not `Sparkles` / `sparkles` / `auto_awesome`. Tooltips use the repo's styled component, never the native `title` attribute (except as the accessible name of `iframe`, `embed`).
 - **Icons stand alone.** No permanent box or border around an icon; a small soft background only on hover of that icon; no stacked hover layers.
-- **No focus ring** on buttons, rows and items; keyboard focus looks like hover. Only text inputs get a soft ring. Why: agents style `:focus`, so a ring flashes on every mouse click.
+- **Focus ring only for the keyboard.** Buttons show a ring only on keyboard focus (`:focus-visible`), never on plain `:focus`; rows and menu items show keyboard focus as their hover fill; text inputs get a soft ring. Why: keyboard users must see where they are (WCAG 2.4.7), and a ring on `:focus` flashes on every mouse click (owner, 2026-12-12).
 - **Every interactive element shows it:** pointer cursor, hover, active, disabled, loading when async. The hit area is the whole row and never smaller than 24×24px, even around a smaller icon (WCAG 2.2, 2.5.8). Charts show a tooltip on hover.
 - **Decoration needs a job.** A border, frame, picture, button or label with no job is removed; remaining borders are faint and consistent.
 
