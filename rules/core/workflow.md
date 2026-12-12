@@ -3,7 +3,7 @@
 ## Staying on the goal
 
 - Goal = session title, else the first prompt. A request off that goal while the goal still has agent work left → say in one line what is done / left, propose a new session (a short title plus a ready-to-paste first prompt carrying the context it needs) and wait. When the goal is done or only waits on the owner, take the new request here after one line naming what the goal still waits on. Never work on side fixes or ideas unasked, just name them. Why: drift leaves the first goal unfinished; a goal that only waits on the owner cannot be left unfinished (owner, 2026-12-03).
-- Fix or refactor: delete the old path. Keep a compat layer only for a named contract (public API, CLI, config, data, live prod); unsure → ask.
+- Fix, refactor, rule: replace, don't stack; delete the old path/line. Compat only for a named contract (public API, CLI, config, data, live prod); unsure → ask.
 
 ## When to write a spec
 

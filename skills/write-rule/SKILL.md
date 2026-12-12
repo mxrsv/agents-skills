@@ -16,7 +16,21 @@ Write a rule only if all three hold; otherwise fix it in the code or drop it:
 - A reader cannot get it from the code or the types.
 - It is about this repo, not general craft the agent already knows.
 
-## 2. Choose the tier (strongest cheap one wins)
+## 2. Replace before add
+
+A rule file that only grows stops being read. Before writing, search the rule surfaces for the
+topic's key terms: `~/.claude/rules`, `~/.claude/rules-on-demand`, `~/.claude/CLAUDE.md`,
+`~/.claude/skills`, the repo's `AGENTS.md` and design-language file.
+
+- Name the line the new rule replaces or merges into (`file:line`), and delete or rewrite that line
+  in the same change. A rule that only sharpens an old one is an edit of that line, not a new bullet.
+- No line to replace: say why in one clause (a new topic, not a variant of an existing one).
+- Put the answer in the commit body: `Replaces: <file:line>` or `Replaces: none — <why>`.
+- `~/.claude` rules have a word budget that may only fall: `bash ~/.claude/scripts/rule-budget.sh`
+  must still pass. Over budget → merge or cut lines; raising a file's baseline (`--accept`) is the
+  owner's call.
+
+## 3. Choose the tier (strongest cheap one wins)
 
 | Tier | Use when | Example |
 | ---- | -------- | ------- |
@@ -38,7 +52,7 @@ is quiet and CI fails only on errors. Exempt legacy files by name at error level
 exemption a comment, and add a test that every named exemption still exists. An override
 replaces the rule's options for the files it matches, so repeat the existing entries in it.
 
-## 3. Write it
+## 4. Write it
 
 One bullet, in this order, no preamble:
 
@@ -50,7 +64,7 @@ One bullet, in this order, no preamble:
 Do not write: history ("we used to"), a list of every case, a rule that restates a type
 signature, or a claim that a test exists before it does.
 
-## 4. Place it
+## 5. Place it
 
 - Cross-cutting and agent-facing → `AGENTS.md` (numbered, short).
 - Visual or interaction invariant → the design-language file, plus its checklist line.
@@ -60,7 +74,13 @@ signature, or a claim that a test exists before it does.
 Rules describe current behaviour: if the enforcement lives on an unmerged branch, write the rule
 on that branch.
 
-## 5. Verify
+## 6. Verify
 
 Run the repo's doc and policy checks on the touched files; confirm each link resolves and each
 cited rule number exists. Report the tier chosen and anything left doc-only.
+
+Contradiction check: grep the rule's key terms (and the old wording it replaced) across
+`~/.claude/rules`, `~/.claude/rules-on-demand`, `~/.claude/skills`, the repo's `AGENTS.md`, and the
+generated copies `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md`. Every hit either agrees or is
+fixed in the same change. After a `~/.claude` commit the post-commit hook re-renders the generated
+copies; `bash ~/.claude/scripts/render-agent-rules.sh --check` must pass.
