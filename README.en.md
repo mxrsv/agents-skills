@@ -6,12 +6,13 @@ How rules load in a session:
 
 ```mermaid
 flowchart TD
-    S([Claude Code session]) --> A["CLAUDE.md<br/>from templates/<br/>map · where things go"]
+    S([Claude Code session]) --> A["CLAUDE.md<br/>private owner policy · Git · navigation"]
     S --> O["output-styles/<br/>reply voice, length, format"]
-    S --> C["rules/core/<br/>workflow — always loaded"]
+    S --> C["rules/workflow.md<br/>always loaded"]
     S --> T{"Which file is touched?"}
     T -- "UI files (*.tsx, *.css, …)" --> Q["rules/frontend.md"]
-    T -- "docs/**, README, AGENTS, CHANGELOG" --> D["rules/docs/"]
+    T -- "docs and instructions" --> D["rules/docs.md"]
+    T -- "GitHub Actions" --> GH["rules/github-actions.md"]
     S --> K["skills/<br/>loaded when a task matches"]
     S --> AG["agents/<br/>subagents on demand"]
     WR["Write"] --> H["hooks/file-guard.sh<br/>warns on junk names / oversized files"]
@@ -132,6 +133,7 @@ Interactive flow:
 Codex notes:
 
 - Slash-commands install into `prompts/` (not `commands/`).
+- Installing frontend.md also supplies visual defaults next to the rules directory if missing. Existing local defaults survive updates and removal.
 - Agents are skipped on Codex; skills, commands, and rules still install.
 
 Non-interactive:
@@ -162,6 +164,8 @@ cp -r agents-skills/agents   ~/.claude/agents
 cp -r agents-skills/skills   ~/.claude/skills
 cp -r agents-skills/commands ~/.claude/commands
 cp -r agents-skills/rules    ~/.claude/rules
+mkdir -p ~/.claude/rules-on-demand
+cp -n agents-skills/rules-on-demand/visual-defaults.md ~/.claude/rules-on-demand/
 ```
 
 Claude Code discovers agents (`Agent` tool) and skills (`Skill` tool) from each file’s frontmatter `description` — no extra config.
@@ -173,7 +177,7 @@ Claude Code discovers agents (`Agent` tool) and skills (`Skill` tool) from each 
 | [`agents/`](agents/)       | Specialized subagents (review, research, docs)          |
 | [`skills/`](skills/)       | Skills — source of truth; symlinked into `~/.agents/skills` for Codex / Cursor |
 | [`rules/`](rules/)         | Always-loaded + path-scoped rules                       |
-| [`templates/`](templates/) | `AGENTS.md` / `CLAUDE.md` starters + project structures |
+| [`templates/`](templates/) | Spec, mock, verification and runtime templates |
 | [`hooks/`](hooks/)         | File-guard (junk names, oversized files)                |
 | [`assets/`](assets/)       | README media                                            |
 
@@ -211,7 +215,7 @@ The two reviewers load these through `skills:` or the Skill tool; they are not u
 
 ### Discovery & planning
 
-Under the [documentation rules](rules/core/docs.md), the conversation supplies goals and approvals. Specs in `docs/specs/YYYY-MM-DD-<slug>.md` own requirements, acceptance criteria, owner decisions and a `## Status` for handoff; there are no plan files, and the approach lives in plan mode or the chat. No issue key or external tracker is required. Specs whose full scope is accepted remain as historical records; durable knowledge belongs in living docs. Small, clear tasks do not need a spec.
+Under the [documentation rules](rules/docs.md), the conversation supplies goals and approvals. Specs in `docs/specs/YYYY-MM-DD-<slug>.md` own requirements, acceptance criteria, owner decisions and a `## Status` for handoff; there are no plan files, and the approach lives in plan mode or the chat. No issue key or external tracker is required. Specs whose full scope is accepted remain as historical records; durable knowledge belongs in living docs. Small, clear tasks do not need a spec.
 
 | Skill                                                                               | Description                                                  |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -263,11 +267,11 @@ Self-authored skills under `skills/` are the **source of truth** (git-tracked). 
 
 ### Rules for Codex and Antigravity
 
-Neither agent reads `~/.claude/rules`, so [`scripts/render-agent-rules.sh`](scripts/render-agent-rules.sh) renders one text copy per agent from `CLAUDE.md`, the active output style, `rules/` and `templates/<target>-extra.md`: `~/.codex/AGENTS.md` inlines every rule; `~/.gemini/GEMINI.md` (Antigravity's global rule, capped at 24,000 bytes) inlines the always-loaded rules and lists the path-scoped ones to read. Line 2 of each copy records the source revision and a content hash. The git post-commit hook in [`scripts/git-hooks/`](scripts/git-hooks/) re-renders after every commit (install once: `git config core.hooksPath scripts/git-hooks`); `render-agent-rules.sh --check` exits 1 on a stale or hand-edited copy. [`scripts/rule-budget.sh`](scripts/rule-budget.sh) keeps each rule file's word count at or below [`scripts/rule-budget.baseline`](scripts/rule-budget.baseline) (target: 1,500 always-loaded words).
+Neither agent reads `~/.claude/rules`, so [`scripts/render-agent-rules.sh`](scripts/render-agent-rules.sh) renders one text copy per agent from `CLAUDE.md`, the active output style, `rules/` and `templates/<target>-extra.md`: both `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md` (24,000 byte cap) include the always-loaded workflow and list the domain files to read. Back up local `CLAUDE.md` before migrating and move the former communication, owner intent and Git policies into it. Replace old paths with the four flat rule paths. It is excluded from Git and owns authorization, communication and shipping. A fresh installation needs that private file before rendering. Read [visual defaults](rules-on-demand/visual-defaults.md) only for gaps in project decisions and established patterns. Line 2 of each copy records the source revision and a content hash. The git post-commit hook in [`scripts/git-hooks/`](scripts/git-hooks/) re-renders after every commit (install once: `git config core.hooksPath scripts/git-hooks`); `render-agent-rules.sh --check` exits 1 on a stale or hand-edited copy. [`scripts/rule-budget.sh`](scripts/rule-budget.sh) keeps each rule file's word count at or below [`scripts/rule-budget.baseline`](scripts/rule-budget.baseline) (target: 1,500 always-loaded words).
 
 ### Cloud sessions (claude.ai/code, routines)
 
-Cloud sessions don't read your local `~/.claude`. [`scripts/render-agent-rules.sh`](scripts/render-agent-rules.sh) `--cloud | pbcopy` prints a self-contained setup script: it writes `~/.claude/CLAUDE.md` in the VM (the same bundle as Codex plus [`templates/cloud-extra.md`](templates/cloud-extra.md)) and the templates / rules the bundle points to by path. Paste it into the environment's **Setup script** field (append to any existing script, don't replace it), then run `/context` in a fresh cloud session and look for `/root/.claude/CLAUDE.md` under Memory files. The environment is cached for about 7 days; after changing the rules, render and paste again — the hash line changes with the content, so the cache rebuilds. Local skills don't reach the cloud; enable the ones you need on your claude.ai account.
+Cloud sessions don't read your local `~/.claude`. [`scripts/render-agent-rules.sh`](scripts/render-agent-rules.sh) `--cloud | pbcopy` prints a self-contained setup script: it writes `~/.claude/CLAUDE.md` in the VM (the shared instructions with [`templates/cloud-extra.md`](templates/cloud-extra.md)) and the templates / rules the bundle points to by path. Paste it into the environment's **Setup script** field (append to any existing script, don't replace it), then run `/context` in a fresh cloud session and look for `/root/.claude/CLAUDE.md` under Memory files. The environment is cached for about 7 days; after changing the rules, render and paste again — the hash line changes with the content, so the cache rebuilds. Local skills don't reach the cloud; enable the ones you need on your claude.ai account.
 
 ### Shared external skills
 
@@ -300,6 +304,6 @@ Installed under `~/.agents/skills` and symlinked into Claude Code / Codex. The C
 
 | Path                                                               | What                                                                                     |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| [`rules/core/`](rules/core/)                                       | Workflow (always loaded) and docs rules (path-scoped) |
-| [`rules-on-demand/`](rules-on-demand/)                             | Read only when the Map in `CLAUDE.md` says so: marketing moments (TinySift work), MCP servers kept off |
+| [`rules/workflow.md`](rules/workflow.md)                                       | Always-loaded task workflow |
+| [`rules-on-demand/`](rules-on-demand/)                             | Read only when the applicable rule says so: marketing moments (TinySift work), MCP servers kept off |
 | [`hooks/file-guard.sh`](hooks/file-guard.sh)                       | Blocks junk filenames; warns on oversized / misplaced files                              |

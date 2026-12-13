@@ -5,16 +5,10 @@ description: Review a UI mock or built UI against the owner's rulebook in `~/.cl
 
 # kyant-ui-rules (review)
 
-The rules are in `~/.claude/rules/frontend.md` (loads by itself when a UI file is read). This skill does not repeat
-them; it runs them as a checklist over a finished mock or build.
-
-1. Read `~/.claude/rules/frontend.md` in full. Read the repo's `AGENTS.md` and `DESIGN.md`; where they differ, they win.
-2. List the surfaces under review (each page, state, window size, light and dark).
-3. Walk sections 1 to 8 per surface. For every rule, mark pass, fail or not applicable. A fail names the element, the
-   rule by its bold name, what was seen (screenshot or the file and line) and the smallest fix. No pass without evidence.
-4. Walk section 9 (Process) once for the whole piece: shell, drawn or declared states, worst case, owner runtime, open
-   it.
-5. Report fails first, ordered by what the owner sees first. Fix them when the task is a build; in a read-only review,
-   change nothing.
+1. Read `~/.claude/rules/frontend.md`, relevant repository instructions, PRODUCT.md, DESIGN.md and approved references. Resolve each visual choice in the order specified under Design authority. Label observations and assumptions.
+2. List the relevant surfaces, states, themes, sizes and paths. Compare rendered outcomes at matching settings. Evaluate the universal requirements and applicable project rules for each.
+3. Report pass, fail, unverified or inapplicable with evidence. A failure identifies the element, applicable requirement, screenshot or source location and smallest scoped fix. Optional global taste never blocks an explicit project decision.
+4. For mocks verify the mock-review steps. For builds verify the affected interactions, layout and applicable parity evidence. Small refinements without a mock use the existing product as baseline.
+5. Report blockers first. Keep reviews read-only. For authorized fixes respect shared-component boundaries and report similar issues separately.
 
 Mock review by a fresh agent is skill `mock-review`; a built feature is `build-review`; both start from the same file.

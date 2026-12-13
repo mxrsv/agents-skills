@@ -78,5 +78,10 @@ hasnt "npm ci là lệnh built-in"                "$R4" "'ci'"
 hasnt "script có trong package.json không báo" "$R4" "'build'"
 has   "script thiếu vẫn bị báo"                "$R4" "'lint'"
 
+for doc in PRODUCT.md DESIGN.md; do
+  printf '[source](missing-source.ts)\n' > "$R/$doc"
+  has "$doc reports a missing source" "$R" "$doc:1  [missing-source.ts]"
+done
+
 rm -rf "$R" "$R2" "$R3" "$R4"
 echo "----"; echo "pass=$pass fail=$fail"; [ "$fail" -eq 0 ]

@@ -733,6 +733,12 @@ install_rule() {
   local name="$1" root="$2"
   local src="$SRC_RULES/$name" dest="$root/rules/$name"
   info "  rule     $name"
+  if [[ "$name" == frontend.md ]]; then
+    local defaults="$root/rules-on-demand/visual-defaults.md"
+    if [[ ! -e "$defaults" && ! -L "$defaults" ]]; then
+      copy_file "$REPO_ROOT/rules-on-demand/visual-defaults.md" "$defaults" || return 1
+    fi
+  fi
   if [[ -d "$src" ]]; then copy_tree "$src" "$dest"; else copy_file "$src" "$dest"; fi
 }
 

@@ -62,5 +62,5 @@ for f in $(rule_files); do
   fi
   printf '%-42s %-11s %6s %6s %s\n' "$f" "$k" "${old:--}" "$now" "$mark"
 done
-echo "always-loaded: $always words (target $TARGET, $((always - TARGET)) over)"
+echo "always-loaded: $always words (target $TARGET, delta $((always - TARGET)))"
 exit $rc

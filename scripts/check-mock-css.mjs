@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // check-mock-css.mjs <mock.html>
-// Lints the CSS a shell v2 mock adds (the "MOCK: stage CSS" block) against rules/frontend.md section 2
+// Lints the CSS a shell v2 mock adds (the "MOCK: stage CSS" block) against rules/frontend.md (Universal requirements)
 // and the common DESIGN.md "Don't" list. Fails on:
 //   hex  — a hex or rgb()/hsl() colour outside a custom property definition (--name: …). Read a token instead.
 //   radius — a border-radius in px/rem that is not 0, a var(), or a calc() of a var(). Use the radius scale.
@@ -12,7 +12,7 @@
 // Spacing scale: 0 1 2 4 8 12 16 24 32 48 64 by default (1-2px = border compensation, optical nudges);
 // a mock may name its own with a CSS comment `/* mock-scale: space 4 8 12 16 24 */`.
 // Escape hatch: `/* mock-lint: allow <reason> */` on the same line as the declaration, or alone on the line
-// before it. The reason is required; a design-rule break still needs the owner's named exception in DESIGN.md.
+// before it. The reason is required; cite explicit project decisions for overrides of global visual defaults.
 import { readFileSync } from 'node:fs';
 
 const file = process.argv[2];
@@ -86,7 +86,7 @@ for (let i = 0; i < lines.length; i += 1) {
 }
 
 if (errors.length) {
-  console.log(`❌ ${file}: ${errors.length} lỗi CSS mock (rules/frontend.md mục 2, DESIGN.md Don't). Bỏ qua có lý do: /* mock-lint: allow <lý do> */`);
+  console.log(`❌ ${file}: ${errors.length} lỗi CSS mock (rules/frontend.md, DESIGN.md Don't). Bỏ qua có lý do: /* mock-lint: allow <lý do> */`);
   errors.slice(0, 20).forEach((e) => console.log('   - ' + e));
   if (errors.length > 20) console.log(`   … và ${errors.length - 20} lỗi nữa`);
   process.exit(1);

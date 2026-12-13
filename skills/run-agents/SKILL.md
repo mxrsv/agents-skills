@@ -13,7 +13,7 @@ Their words win: a named model, agent count or order overrides every default bel
 
 Take the tasks from the spec they named (and any legacy plan), else the approach just
 agreed in plan mode or chat, else the conversation. Do not redo a settled brainstorm or spec. If one is still
-required, the spec threshold in `rules/core/workflow.md` decides; otherwise start. No work to split → ask one question.
+required, the spec threshold in `rules/workflow.md` decides; otherwise start. No work to split → ask one question.
 
 ## 2. Pick the model
 
@@ -46,15 +46,15 @@ sit in those paths), update the spec's `## Status`, start the next wave. Waiting
 Stop only for:
 
 - an irreversible or outward-facing action not already authorized, such as release, publish, force-push
-  or deleting the owner's data (push, merge and deploy of verified work need no ask, `rules/core/owner-intent.md`).
+  or deleting the owner's data (push, merge and deploy of verified work need no ask, `~/.claude/CLAUDE.md`).
   A dev-switch track they approved counts; temp files you made do not;
 - something only the owner can do, such as a login;
-- a UI direction with no chosen mock: render the mocks, stop once, then build through;
+- a UI direction requiring a mock under `rules/frontend.md` with no chosen direction: render the mocks, stop once, then build through;
 - a material change to the approved scope or approach;
 - nothing left can proceed.
 
 Anything else: take the recommended option, record it in the spec, report it at the end. The
-owner looks at UI after it ships, not between waves (`rules/frontend.md`, Ship, then look). An older spec that
+owner looks at UI after it ships, not between waves (`rules/frontend.md`, Build verification). An older spec that
 lists an eye approval between tasks does not stop the build.
 
 A task that fails: first check what it left behind. Retry once, with the error in the brief, only if

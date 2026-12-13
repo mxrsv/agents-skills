@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# docs-anchors.sh <doc-root> — kiểm anchor chết trong TÀI LIỆU SỐNG (luật link trong rules/docs/living-docs.md).
+# docs-anchors.sh <doc-root> — kiểm anchor chết trong TÀI LIỆU SỐNG (luật link trong rules/docs.md).
 # Chỉ xét markdown link tường minh; mọi inline code khác KHÔNG phải anchor.
 # Path trong link tính tương đối từ CHÍNH FILE chứa link (ngữ nghĩa markdown chuẩn).
-# Tài liệu sống (2026-09-07): AGENTS.md README.md CHANGELOG.md ở gốc; docs/*.md viết HOA
+# Tài liệu sống (2026-09-07): AGENTS.md PRODUCT.md DESIGN.md README.md CHANGELOG.md ở gốc; docs/*.md viết HOA
 # (README.md, DESIGN-LANGUAGE.md — và file HOA legacy còn chưa dọn); docs/{user,internals,operations}/**.
 # docs/specs/ (and legacy docs/plans/) contain design records; validate active specs during review.
 # Frozen specs, legacy plans and retired docs/review… are outside the living-doc scan.
@@ -40,7 +40,7 @@ PY
 }
 
 living=()
-for f in AGENTS.md README.md CHANGELOG.md; do [ -f "$root/$f" ] && living+=("$root/$f"); done
+for f in AGENTS.md PRODUCT.md DESIGN.md README.md CHANGELOG.md; do [ -f "$root/$f" ] && living+=("$root/$f"); done
 if [ -d "$root/docs" ]; then
   while IFS= read -r f; do living+=("$f"); done < <(
     find "$root/docs" -maxdepth 1 -type f -name '*.md' | grep -E '/[A-Z0-9][A-Z0-9_-]*\.md$' | sort)

@@ -11,8 +11,7 @@ costs context. Read the chosen module's `SKILL.md` in full and follow it as if i
 directly; paths inside a module (`scripts/…`, `assets/…`, `references/…`) are relative to that
 module's folder. Never invoke a module through the Skill tool — it is not registered.
 
-The rules these modules serve: repo controls, a focus ring only for the keyboard, interactive states, one scale, little motion and the owner-runtime check in skill
-`kyant-ui-rules` (summary in `~/.claude/rules/frontend.md`). Which check
+Use the project design authority and mandatory requirements in `~/.claude/rules/frontend.md`. Treat global visual preferences as fallbacks in every module. Which check
 enforces which rule: [`references/rule-map.md`](references/rule-map.md). Traps already measured:
 [`references/lessons.md`](references/lessons.md) — read it before configuring anything.
 
@@ -33,11 +32,11 @@ one at a time. Name the chosen module(s) to the user in one line.
 ## Flows
 
 - **New project or preset adoption:** `study` (optional) → `probe` → `gates`.
-- **New or reshaped control:** `primitive` → `states` → `review` → ship; the owner looks after it lands (`rules/frontend.md`, Ship, then look).
+- **New or reshaped control:** `primitive` → `states` → `review` → ship; the owner looks after it lands (`rules/frontend.md`, Build verification).
 - **A mistake made twice:** skill `write-rule` picks the tier; a lint tier goes `probe` →
   `gates`, and the new check gets a row in `references/rule-map.md`.
 - **Before a UI commit:** the repo's lint (installed by `gates`) → `review`.
-- **Before a UI push or merge:** the lint and `review` pass; no eye approval (`rules/frontend.md`, Ship, then look).
+- **Before a UI push or merge:** the lint and `review` pass; no eye approval (`rules/frontend.md`, Build verification).
 
 ## Outside this bundle
 

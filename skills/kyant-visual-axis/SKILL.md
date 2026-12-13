@@ -32,16 +32,16 @@ The axes, what to measure and the usual faults: [references/axes.md](references/
      size off the repo's scale, Tailwind included).
    - Write the first and second thing the eye hits.
 4. **Draw.** `annotate.py` puts axis lines, bad/warn/good boxes, ghost targets and the eye path on the image; make a
-   before/after pair for every fix. Open the images per `~/.claude/rules/frontend.md` §9 "Open it yourself" (skip
+   before/after pair for every fix. Open the images per the delivery instructions in `~/.claude/rules/workflow.md` (skip
    when nobody is at the machine, subagents included).
 5. **Report** in the reply language, faults first, in the order the eye meets them. Each fault: axis, element, the
    numbers (`x=316 vs 329, 13 px near-miss`), why it reads wrong, at most 2 fixes with a pick. Name the condition
    cells not checked and any number that is approximate.
-6. **Fix in a mock, not the product.** Mock shell rules in `~/.claude/rules/frontend.md` §9; one mock switch per
+6. **When a mock is required** by `~/.claude/rules/frontend.md`, follow mock-review with one mock switch per
    decision still open, recommended preset first, `check-mock-shell.sh` green. Product code only on the owner's
    command. Settled picks go to the spec's `## Decisions` if a spec exists, else stay in chat; after a pick, remove
    the switch options not picked. For a redesign, measure the old UI only after the new directions render
-   (`frontend.md` §9 "Redesign from product truth").
+   (mock-review preparation).
 
 ## Scripts
 

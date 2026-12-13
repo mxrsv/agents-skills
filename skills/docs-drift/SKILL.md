@@ -10,7 +10,7 @@ description: Cross-check the living docs against the real code to find places wh
 | Command               | Permissions                                                                                                                   |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `/docs-drift`         | **ABSOLUTELY READ-ONLY.** Writes no file, not even the ledger. Prints the report to the screen.                               |
-| `/docs-drift --apply` | Returns the ledger in chat and fixes/deletes verified in-scope drift. Routine corrections need no separate approval; material decisions follow the approval rule in `rules/core/docs.md`. Staging and committing follow the task's authorization. |
+| `/docs-drift --apply` | Returns the ledger in chat and fixes/deletes verified in-scope drift. Routine corrections need no separate approval; material decisions follow the approval rule in `~/.claude/CLAUDE.md`. Staging and committing follow the task's authorization. |
 
 The default is scan. Switch to apply only when the user explicitly types `--apply`.
 
@@ -22,9 +22,9 @@ Before writing anything in apply mode: run `git status --porcelain` and report i
 
 ## Step 1 — extract claims
 
-Living docs = `AGENTS.md`, `README.md`, `CHANGELOG.md` at the root + `docs/README.md`, `docs/DESIGN-LANGUAGE.md`, every file under `docs/{user,internals,operations}/` (+ legacy UPPERCASE `docs/*.md` not yet cleaned up: `ARCHITECTURE.md`, `CONTEXT.md`, `PRD.md`…). Do NOT treat `docs/specs/` or legacy `docs/plans/` as living docs: active specs record approved requirements and status. Completed records are frozen history. Retired `review/` and `mockups/` also remain outside this scan.
+Living docs = `AGENTS.md`, `PRODUCT.md`, `DESIGN.md`, `README.md`, `CHANGELOG.md` at the root + `docs/README.md`, `docs/DESIGN-LANGUAGE.md`, every file under `docs/{user,internals,operations}/` (+ legacy UPPERCASE `docs/*.md` not yet cleaned up: `ARCHITECTURE.md`, `CONTEXT.md`, `PRD.md`…). Do NOT treat `docs/specs/` or legacy `docs/plans/` as living docs: active specs record approved requirements and status. Completed records are frozen history. Retired `review/` and `mockups/` also remain outside this scan.
 
-Living docs carry no intent labels: every behavior claim describes current behavior and is audited. Planned work lives in specs, not in living docs; a passage that marks itself net-new or a gap is drift to fix or delete, not backlog.
+Audit shipped-behavior claims against code. Preserve product intent, approved design targets and explicitly marked evidence or proposals. Report implementation gaps separately. Never rewrite owner decisions merely to match existing code.
 
 ## Step 2 — verify with code, not with other docs
 

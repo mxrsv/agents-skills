@@ -22,7 +22,7 @@ case "${1:-}" in
 esac
 EOF_MARK="__AGENT_RULES_EOF__"
 # Files the cloud rules point to by path but do not inline; copied verbatim into the VM.
-CLOUD_FILES="rules/frontend.md skills/task-workflow/SKILL.md templates/mock-shell.html scripts/check-mock-shell.sh"
+CLOUD_FILES="rules/docs.md rules/frontend.md rules/github-actions.md rules-on-demand/visual-defaults.md skills/task-workflow/SKILL.md templates/mock-shell.html templates/mock-shell.v1.html scripts/check-mock-shell.sh scripts/check-mock-render.mjs scripts/check-mock-css.mjs scripts/mock-inventory.mjs scripts/mock-lib.mjs"
 # Antigravity truncates a rule file over 24,000 bytes on a line boundary; refuse instead of losing the tail.
 GEMINI_MAX_BYTES=24000
 
@@ -44,15 +44,19 @@ paths_of() {
   awk 'NR==1 { next } $0 == "---" { exit } /^  - / { sub(/^  - /, ""); gsub(/"/, ""); printf "%s`%s`", sep, $0; sep=", " }' "$1"
 }
 
-# Rule files inlined per target. codex/cloud get every rule as text (Codex has no path-scoped loading);
-# gemini gets only the always-loaded ones (24 KB cap) plus a generated list of the path-scoped files to read.
-inlined_files() {
-  for f in "$SRC"/rules/core/*.md "$SRC"/rules/docs/*.md "$SRC"/rules/frontend.md; do
-    [ -f "$f" ] || continue
-    if [ "$1" = gemini ] && is_path_scoped "$f"; then continue; fi
-    echo "$f"
-  done
-}
+# Always include the workflow. Local clients read domain files by path.
+# Cloud also receives the domain files alongside the generated entry point.
+for file in CLAUDE.md rules/{workflow,docs,frontend,github-actions}.md rules-on-demand/visual-defaults.md; do
+  [ -s "$SRC/$file" ] || { echo "Missing instruction source: $file" >&2; exit 1; }
+done
+if grep -Eq 'rules/(core|docs)/' "$SRC/CLAUDE.md"; then
+  echo "Migrate the private CLAUDE.md before rendering. It still references retired rules." >&2
+  exit 1
+fi
+if is_path_scoped "$SRC/rules/workflow.md"; then
+  echo "Workflow must be always loaded" >&2
+  exit 1
+fi
 
 target_out() {
   case "$1" in
@@ -64,11 +68,11 @@ target_out() {
 platform_note() {
   case "$1" in
     codex) printf '%s\n' "> **Platform limit:** Codex only receives the TEXT layer. Claude Code's \`file-guard.sh\` hook" \
-      "> does not run here. Follow the docs rules below by discipline, not by enforcement." ;;
+      "> does not run here. Follow the linked rules by discipline, not by enforcement." ;;
     gemini) printf '%s\n' "> **Platform limit:** Antigravity only receives the TEXT layer of the owner's Claude Code rules." \
       "> Path-scoped rules are not inlined (Antigravity caps a rule file at 24 KB); read them as listed at the end." ;;
     cloud) printf '%s\n' "> **Platform limit:** a cloud session only receives the TEXT layer. Hooks from the owner's" \
-      "> \`~/.claude/settings.json\` (e.g. \`file-guard.sh\`) do not run here. Follow the docs rules below by discipline." ;;
+      "> \`~/.claude/settings.json\` (e.g. \`file-guard.sh\`) do not run here. Follow the linked rules by discipline." ;;
   esac
 }
 
@@ -85,21 +89,20 @@ render_body() {
     echo; echo "---"; echo
     strip_frontmatter "$STYLE_FILE"
   fi
-  for f in $(inlined_files "$target"); do
+  for f in "$SRC"/rules/*.md; do
+    is_path_scoped "$f" && continue
     echo; echo "---"; echo
     strip_frontmatter "$f"
   done
-  if [ "$target" = gemini ]; then
-    echo; echo "---"; echo
-    echo "# Path-scoped rules (not inlined)"
-    echo
-    echo "Before reading or editing a file that matches, read the rule file in full and follow it."
-    echo
-    for f in "$SRC"/rules/core/*.md "$SRC"/rules/docs/*.md "$SRC"/rules/*.md; do
-      [ -f "$f" ] && is_path_scoped "$f" || continue
-      echo "- $(paths_of "$f") → \`~/.claude/${f#"$SRC"/}\`"
-    done
-  fi
+  echo; echo "---"; echo
+  echo "# Path-scoped rules (not inlined)"
+  echo
+  echo "Before reading, creating or editing matching files, read the rule file in full and follow it."
+  echo
+  for f in "$SRC"/rules/*.md; do
+    is_path_scoped "$f" || continue
+    echo "- $(paths_of "$f") → \`~/.claude/${f#"$SRC"/}\`"
+  done
   echo; echo "---"; echo
   cat "$extra"
 }

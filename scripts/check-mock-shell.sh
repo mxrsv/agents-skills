@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-mock-shell.sh <mock.html>... — mock có dựng trên khung chung không (rules/frontend.md mục 9, "One shell").
+# check-mock-shell.sh <mock.html>... — mock có dựng trên khung chung không (skills/mock-review/SKILL.md).
 #   1. <html> mang data-mock-shell="N"; N chọn đúng template: 1 = templates/mock-shell.v1.html (rail, đóng băng),
 #      2 = templates/mock-shell.html (thanh trên). Số lạ → lỗi.
 #   2. Các khối SHELL (CSS, khung HTML, JS) giống hệt template cùng phiên bản; mock chỉ được sửa hai khối MOCK.

@@ -87,7 +87,7 @@ storytelling (redesign in `kyant-ui-rules`). A direction that only rearranges th
 
 ## Step 6 — Hand it on
 
-- **To the owner:** put the open choices into a clarify round per `rules/core/workflow.md` (one question per real choice, with a
+- **To the owner:** put the open choices into a clarify round per `rules/workflow.md` (one question per real choice, with a
   recommendation): kind-level choices ("Overview has no charts?"), per-element forms worth a decision, the
   organising idea. Record answers in the spec's `## Decisions`.
 - **To mock subagents:** paste the element sheet and the chosen forms into every brief, verbatim. Do not

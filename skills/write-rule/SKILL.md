@@ -10,11 +10,7 @@ strongest enforcement that is cheap, then write the shortest text that still car
 
 ## 1. Qualify
 
-Write a rule only if all three hold; otherwise fix it in the code or drop it:
-
-- It has been broken, or reviewed away, at least twice (or the owner decided it once, explicitly).
-- A reader cannot get it from the code or the types.
-- It is about this repo, not general craft the agent already knows.
+Start with the relevant project or global decision. An explicit owner decision is enough. Repeated failures justify proposing a rule, never silently promoting a local fix. Prefer existing types or checks for behavior already expressible there.
 
 ## 2. Replace before add
 
@@ -54,22 +50,14 @@ replaces the rule's options for the files it matches, so repeat the existing ent
 
 ## 4. Write it
 
-One bullet, in this order, no preamble:
-
-1. **Imperative with the scope**: what to do, where it applies ("Settings", "under `src/`").
-2. **Why**, one clause: the failure it prevents. Drop the rule if you cannot name one.
-3. **The escape hatch**: when breaking it is right, and who signs off.
-4. **A link** to the enforcing file, spec or trap page (living-doc claims need resolving links).
-
-Do not write: history ("we used to"), a list of every case, a rule that restates a type
-signature, or a claim that a test exists before it does.
+Read `~/.claude/rules/docs.md` (Instruction quality). Apply its six dimensions to the decision, choosing the clearest form. Record the actual enforcement tier and a passing example. For judgment calls identify who evaluates them. Cite the owning source when provenance matters. Never claim enforcement before it exists.
 
 ## 5. Place it
 
 - Cross-cutting and agent-facing → `AGENTS.md` (numbered, short).
-- Visual or interaction invariant → the design-language file, plus its checklist line.
+- Visual or interaction invariant → the project DESIGN.md with verification evidence.
 - A trap that needs a paragraph → the internals trap page; AGENTS.md carries one line + link.
-- Personal workflow → `~/.claude/rules`, never a project file.
+- Authorization and shipping → private `~/.claude/CLAUDE.md`. Task workflow → `~/.claude/rules/workflow.md`.
 
 Rules describe current behaviour: if the enforcement lives on an unmerged branch, write the rule
 on that branch.
