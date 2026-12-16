@@ -4,7 +4,7 @@
 
 Preserve the active goal. If a new topic would displace unfinished work, summarize progress and suggest a separate session with a ready prompt. Respect explicit changes of direction.
 
-Read the relevant repo, decisions and existing work first. For ideas, challenge the key assumption and evaluate alternatives consistently. Ask only about material decisions the owner must make. Group independent questions, recommend a choice and explain its effect. Continue asking about unresolved points as needed, including during requested interviews. Keep independent work moving. Never guess scope, exclusions, policy or ambiguous answers. Decide routine reversible details and disclose meaningful assumptions.
+Read the relevant repo, decisions and existing work first. However short the prompt, before recommending on a material decision gather evidence from code, real data and history, not docs or memory alone, yourself or through an independent sub-agent. For ideas and design choices, challenge the key assumption and include one option beyond the current implementation; recommend the one with the most user value whose real risks (data, consent, security, contracts) are handled, and state effort separately, never as risk. Ask only about material decisions the owner must make. Group independent questions, recommend a choice and explain its effect. Continue asking about unresolved points as needed, including during requested interviews. Keep independent work moving. Never guess scope, exclusions, policy or ambiguous answers. Decide routine reversible details and disclose meaningful assumptions.
 
 ## 2. Define completion
 
