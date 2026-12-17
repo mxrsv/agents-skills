@@ -235,12 +235,12 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 | [`docs-drift`](skills/docs-drift/SKILL.md)                           | Docs vs real code behavior (read-only by default) |
 | [`diagnosing-bugs`](skills/diagnosing-bugs/SKILL.md)                 | Hard bugs and performance regressions             |
 | [`production-audit`](skills/production-audit/SKILL.md) | Score production readiness 0–100 from local evidence: auth, data, webhooks, ops, UX |
+| [`detail-review`](skills/detail-review/SKILL.md) | Deep read-only post-build detail audit (1 agent for a single UI surface, seeded parallel slices for multi-file code/copy/links; measured crops + 3 action buckets) |
 
 ### Frontend & prototyping
 
 | Skill                                                                      | Description                                    |
 | -------------------------------------------------------------------------- | ---------------------------------------------- |
-| [`frontend-design-audit`](skills/frontend-design-audit/SKILL.md)           | Off          |
 | [`prototype`](skills/prototype/SKILL.md)                                   | Throwaway prototype before committing          |
 | [`kyant-ui-rules`](skills/kyant-ui-rules/SKILL.md) | Review a UI mock or build against `rules/frontend.md`, rule by rule |
 | [`kyant-visual-axis`](skills/kyant-visual-axis/SKILL.md) | Measure 11 visual axes (grid, spacing, sizes, colour, shape, numbers…) on native renders and live web pages, with pixel, page and code scripts; draw them on the image, fix in a mock |
@@ -279,7 +279,6 @@ Installed under `~/.agents/skills` and symlinked into Claude Code / Codex. The C
 
 | Skill                                                            | Upstream                                                                                        |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [`frontend-design-audit`](skills/frontend-design-audit/SKILL.md) | [mistyhx/frontend-design-audit](https://github.com/mistyhx/frontend-design-audit)               |
 | [`liquid-glass-design`](skills/liquid-glass-design/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
 | [`article-writing`](skills/article-writing/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
 | [`design-system`](skills/design-system/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
