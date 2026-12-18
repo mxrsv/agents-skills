@@ -226,6 +226,7 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 | [`kyant-grill`](skills/kyant-grill/SKILL.md)                                        | `grilling` made quick: intent first, answers via a dialog    |
 | [`find-skills`](skills/find-skills/SKILL.md)                                        | Discover / install agent skills                              |
 | [`explain`](skills/explain/SKILL.md)                                                | Teach a concept, bug, or design decision in a chosen style   |
+| [`tong-quan`](skills/tong-quan/SKILL.md) | Private Vietnamese overview of a repo (`TONG-QUAN.md`, kept out of git via `.git/info/exclude`), regenerated only when a source doc changed |
 
 ### Review, testing & verification
 
