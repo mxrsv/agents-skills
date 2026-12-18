@@ -28,8 +28,8 @@ TARGET="$PRIMARY/$FILE"
 # Source docs the overview summarizes. Uncommitted edits count, hence hash-object on the working file.
 sources() {
   cd "$PRIMARY"
-  for f in AGENTS.md CLAUDE.md PRODUCT.md DESIGN.md README.md; do [ -f "$f" ] && echo "$f"; done
-  for d in docs/internals docs/specs .claude/rules; do
+  for f in AGENTS.md CLAUDE.md CLAUDE.local.md PRODUCT.md DESIGN.md README.md; do [ -f "$f" ] && echo "$f"; done
+  for d in docs docs/internals docs/specs docs/adr specs .claude/rules; do
     [ -d "$d" ] && find "$d" -maxdepth 1 -type f -name '*.md' | sort
   done
   return 0
