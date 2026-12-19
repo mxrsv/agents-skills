@@ -8,6 +8,11 @@ Started: {{YYYY-MM-DD}} · Owner: {{owner}} · Repos: {{repo → checkout path, 
 
 {{One paragraph: what is true when this is done, and for whom.}}
 
+- Demand evidence: {{Why we believe someone needs this. "None yet, the owner's own need" is a valid answer.}}
+- Post-ship check: {{Only when a keep/change/stop decision follows the ship: what to look at, the threshold and the review date. No telemetry → name the real feedback to look for.}}
+
+{{Omit each item when it does not apply.}}
+
 ## Scope
 
 - {{What this spec covers.}}
@@ -34,11 +39,16 @@ Started: {{YYYY-MM-DD}} · Owner: {{owner}} · Repos: {{repo → checkout path, 
 
 ## Behavior and error cases
 
-- {{User flow, API/CLI behavior or UI states, including empty, loading, failure and worst-case data.}}
+- Entry and first open: {{Where the user comes from, what they see first, and what happens when a prerequisite is missing (permission, sign-in, setup).}}
+- Steps and exit: {{The main steps. After the main action, what the user sees and can do next, including after the last item.}}
+- Cancel and recovery: {{Cancel, back, undo and wrong input; empty, loading, failure and worst-case data.}}
+- Touches existing features: {{Controls or paths elsewhere that move, change or go away.}}
+
+{{Not a UI: replace these lines with who calls it, the result they rely on, and what happens on a repeat or a failure midway.}}
 
 ## Acceptance criteria
 
-1. {{A runnable check: test, typecheck, build exit code, or screenshot beside the mock. "Make it like X" → side-by-side with X per surface.}}
+1. {{A runnable check: test, typecheck, build exit code, a flow walk, or screenshot beside the mock. "Make it like X" → side-by-side with X per surface.}}
 
 ## Constraints
 

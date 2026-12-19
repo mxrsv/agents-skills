@@ -34,6 +34,7 @@ If the scope needs more than 5 slices, finish the first batch and note the remai
   - **Geometry & distortion:** square/round icon buttons (`width === height`), clipped/overflowing text or rows, left/right edge alignment, container centering, and row-width drift across breakpoints.
   - **Numbers & copy consistency:** cross-check figures, terms, versions, and promises across sections and illustrations.
 - **Look at every major section with your eyes (10–18 crops):** DOM probes miss visual seams, clipped descenders, bar/corner bleed, illustration mismatches, and layout balance. Capture 2x crops of every major section (desktop + tablet/phone) and key interactive states to scratch, **actually read 1 crop per major section plus flagged close-ups** (~10–18 images total — never skip visual reading, and never dump 60+ raw screenshots into one context).
+- **Walk the flow** against the spec's Behavior lines (or the built flow when there is no spec): entry and first open, the exit after the main action (including the last item), cancel and back, and each touched existing feature. Where the spec is silent, follow the app's existing convention; a small open choice goes to Quick question, a missing state or flow to Needs design.
 - **Cite exact proof:** section + viewport + measured vs expected (plus crop path) for UI; `file:line` + observed path for code.
 - **Faults only:** no "Strengths" section and no "looks good" padding.
 
