@@ -222,7 +222,7 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 | [`brainstorm`](skills/brainstorm/SKILL.md)                                          | Before building — clarify, compare approaches, lock the spec |
 | [`research`](skills/research/SKILL.md) | Background agent checks primary sources, writes cited findings to a Markdown file |
 | [`interview-me`](skills/interview-me/SKILL.md)                                      | One-question-at-a-time interview to extract real intent      |
-| [`kyant-intent`](skills/kyant-intent/SKILL.md)                                      | `interview-me` in its own frame: Read→Ask→Dig→Stop→Lock      |
+| [`kyant-intent`](skills/kyant-intent/SKILL.md)                                      | Owner states the problem first, then proposals beyond the ask, each with its cheapest test |
 | [`kyant-grill`](skills/kyant-grill/SKILL.md)                                        | `grilling` made quick: intent first, answers via a dialog    |
 | [`find-skills`](skills/find-skills/SKILL.md)                                        | Discover / install agent skills                              |
 | [`explain`](skills/explain/SKILL.md)                                                | Teach a concept, bug, or design decision in a chosen style   |
