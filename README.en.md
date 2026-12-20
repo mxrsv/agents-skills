@@ -189,23 +189,9 @@ Claude Code discovers these via the `Agent` tool (frontmatter `description`). Co
 
 | Agent | Description |
 | :- | :- |
-| [`code-reviewer`](agents/code-reviewer.md) | Severity-ranked diff review (CRITICAL / HIGH / MEDIUM / LOW); loads a checklist per file type |
+| [`code-reviewer`](agents/code-reviewer.md) | Severity-ranked diff review (CRITICAL / HIGH / MEDIUM / LOW) |
 | [`read-only-reviewer`](agents/read-only-reviewer.md) | Fresh, read-only eyes on a mock, a built feature or a codebase, driven by a brief |
 | [`Explore`](agents/explore.md) | Overrides built-in Explore: read-only codebase search on Haiku (`effort: high`) to cut cost |
-
-### Review checklists (skills)
-
-The two reviewers load these through `skills:` or the Skill tool; they are not user-invocable.
-
-| Skill | Description |
-| :- | :- |
-| [`review-typescript`](skills/review-typescript/SKILL.md) | Deep TypeScript/JS: types, async correctness, security |
-| [`review-react`](skills/review-react/SKILL.md) | Deep React/JSX: hooks, render performance, a11y |
-| [`review-security-checklist`](skills/review-security-checklist/SKILL.md) | OWASP Top 10, secrets, injection, SSRF |
-| [`review-silent-failures`](skills/review-silent-failures/SKILL.md) | Swallowed errors, bad fallbacks, missing error propagation |
-| [`review-swift`](skills/review-swift/SKILL.md) | Deep Swift: concurrency, ARC, value semantics, protocols |
-| [`review-rust`](skills/review-rust/SKILL.md) | Deep Rust: ownership, lifetimes, `unsafe`, error handling |
-| [`review-type-design`](skills/review-type-design/SKILL.md) | Grades types: are illegal states blocked (encapsulation, invariants, enforcement) |
 
 ## Skills
 
