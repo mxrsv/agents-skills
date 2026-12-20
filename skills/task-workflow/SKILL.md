@@ -25,7 +25,7 @@ Each row follows a section of the Claude Code best-practices page; the link is t
 
 ## Idea work
 
-- Clarify per `rules/workflow.md`; run `kyant-intent` before a new feature or an unclear ask, or when the owner asks for an interview, then build from the spec in a fresh session.
+- Clarify per `rules/workflow.md`; run `kyant-intent` before a new feature, an unclear ask or a change to a default, safety step or plan limit, or when the owner asks for an interview, and `grilling` when a plan still has open design decisions, then build from the spec in a fresh session.
 - Use `/effort low` while brainstorming.
 - Source: [Brainstorm with Claude first](https://code.claude.com/docs/en/best-practices#brainstorm-with-claude-first), [Change the model and effort](https://code.claude.com/docs/en/best-practices#change-the-model-and-effort).
 
