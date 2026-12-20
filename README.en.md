@@ -219,13 +219,8 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 
 | Skill                                                                               | Description                                                  |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| [`brainstorm`](skills/brainstorm/SKILL.md)                                          | Before building — clarify, compare approaches, lock the spec |
-| [`research`](skills/research/SKILL.md) | Background agent checks primary sources, writes cited findings to a Markdown file |
-| [`interview-me`](skills/interview-me/SKILL.md)                                      | One-question-at-a-time interview to extract real intent      |
 | [`kyant-intent`](skills/kyant-intent/SKILL.md)                                      | Owner states the problem first, then proposals beyond the ask, each with its cheapest test |
 | [`grilling`](skills/grilling/SKILL.md) | Stress-test a plan in rounds; each decision is the owner's call, a shared call or the agent's |
-| [`kyant-grill`](skills/kyant-grill/SKILL.md)                                        | `grilling` made quick: intent first, answers via a dialog    |
-| [`find-skills`](skills/find-skills/SKILL.md)                                        | Discover / install agent skills                              |
 | [`explain`](skills/explain/SKILL.md)                                                | Teach a concept, bug, or design decision in a chosen style   |
 | [`tong-quan`](skills/tong-quan/SKILL.md) | Private Vietnamese overview page of a repo (`TONG-QUAN.html` from a fixed template, kept out of git via `.git/info/exclude`), regenerated only when a source doc changed, opened in the browser |
 
@@ -236,32 +231,16 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 | [`security-review`](skills/security-review/SKILL.md)                 | Auth, input, secrets, payments                    |
 | [`docs-drift`](skills/docs-drift/SKILL.md)                           | Docs vs real code behavior (read-only by default) |
 | [`diagnosing-bugs`](skills/diagnosing-bugs/SKILL.md)                 | Hard bugs and performance regressions             |
-| [`production-audit`](skills/production-audit/SKILL.md) | Score production readiness 0–100 from local evidence: auth, data, webhooks, ops, UX |
 | [`detail-review`](skills/detail-review/SKILL.md) | Deep read-only post-build detail audit (1 agent for a single UI surface, seeded parallel slices for multi-file code/copy/links; measured crops + 3 action buckets) |
 
 ### Frontend & prototyping
 
 | Skill                                                                      | Description                                    |
 | -------------------------------------------------------------------------- | ---------------------------------------------- |
-| [`prototype`](skills/prototype/SKILL.md)                                   | Throwaway prototype before committing          |
 | [`kyant-ui-rules`](skills/kyant-ui-rules/SKILL.md) | Review a UI mock or build against `rules/frontend.md`, rule by rule |
 | [`kyant-visual-axis`](skills/kyant-visual-axis/SKILL.md) | Measure 11 visual axes (grid, spacing, sizes, colour, shape, numbers…) on native renders and live web pages, with pixel, page and code scripts; draw them on the image, fix in a mock |
-| [`liquid-glass-design`](skills/liquid-glass-design/SKILL.md) | iOS 26 Liquid Glass: SwiftUI, UIKit, WidgetKit |
-| [`design-system`](skills/design-system/SKILL.md) | Extract tokens into `DESIGN.md` + preview, score UI on 10 dimensions, flag AI slop |
-| [`make-interfaces-feel-better`](skills/make-interfaces-feel-better/SKILL.md) | Polish details: concentric radius, optical alignment, `tabular-nums`, transitions, hit areas |
-| [`frontend-design-direction`](skills/frontend-design-direction/SKILL.md) | Design direction + contract before UI code, rendered gate via `check-evidence.js` |
 | [`stitch-extract-design-md`](skills/stitch-extract-design-md/SKILL.md) | `DESIGN.md` from a repo's source or a live URL; run it outside product repos, and take structure, not brand, from reference sites |
 | [`quality-gates`](skills/quality-gates/SKILL.md)                           | UI + code quality gates: study, probe, lint gates, primitives, state sheets, UI review |
-| [`shadcn`](skills/shadcn/SKILL.md)                                         | shadcn/ui components, registries, chat UI      |
-
-### Content, docs & workflow
-
-| Skill                                                                  | Description                                               |
-| ---------------------------------------------------------------------- | --------------------------------------------------------- |
-| [`hand-off`](skills/hand-off/SKILL.md)                                 | Compact the conversation for another agent                |
-| [`context-budget`](skills/context-budget/SKILL.md)                     | Audit token use across agents, skills, MCP, `CLAUDE.md`   |
-| [`article-writing`](skills/article-writing/SKILL.md) | Long-form articles (blog, guide, newsletter) in a supplied voice, no AI filler |
-| [`deployment-patterns`](skills/deployment-patterns/SKILL.md) | Deploy strategies, multi-stage Docker, CI/CD, health checks, rollback, production checklist |
 
 ### Sharing with Codex / Cursor
 
@@ -281,25 +260,9 @@ Installed under `~/.agents/skills` and symlinked into Claude Code / Codex. The C
 
 | Skill                                                            | Upstream                                                                                        |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [`liquid-glass-design`](skills/liquid-glass-design/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
-| [`article-writing`](skills/article-writing/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
-| [`design-system`](skills/design-system/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
-| [`deployment-patterns`](skills/deployment-patterns/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
-| [`production-audit`](skills/production-audit/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
-| [`make-interfaces-feel-better`](skills/make-interfaces-feel-better/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
-| [`frontend-design-direction`](skills/frontend-design-direction/SKILL.md) | [affaan-m/ecc](https://github.com/affaan-m/ecc) |
 | [`stitch-extract-design-md`](skills/stitch-extract-design-md/SKILL.md) | [google-labs-code/stitch-skills](https://github.com/google-labs-code/stitch-skills) |
 | [`diagnosing-bugs`](skills/diagnosing-bugs/SKILL.md)             | [mattpocock/skills](https://github.com/mattpocock/skills)                                       |
-| [`research`](skills/research/SKILL.md) | [mattpocock/skills](https://github.com/mattpocock/skills) |
 | [`grilling`](skills/grilling/SKILL.md) | [mattpocock/skills](https://github.com/mattpocock/skills) |
-| [`shadcn`](skills/shadcn/SKILL.md)                               | [shadcn-ui/ui](https://github.com/shadcn-ui/ui)                                                 |
-| [`ponytail-review`](skills/ponytail-review/SKILL.md)             | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)                           |
-| [`ponytail-audit`](skills/ponytail-audit/SKILL.md)               | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)                           |
-| [`ponytail-debt`](skills/ponytail-debt/SKILL.md)                 | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)                           |
-| [`caveman`](skills/caveman/SKILL.md)                             | [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman)                               |
-| [`ultracave`](skills/ultracave/SKILL.md)                         | [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman)                               |
-| [`megacave`](skills/megacave/SKILL.md)                           | [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman)                               |
-| [`interview-me`](skills/interview-me/SKILL.md)                   | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, © 2025 Addy Osmani) |
 | [`kyant-intent`](skills/kyant-intent/SKILL.md)                   | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, © 2025 Addy Osmani) |
 
 ## Rules & templates
