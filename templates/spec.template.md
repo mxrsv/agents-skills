@@ -71,7 +71,7 @@ Started: {{YYYY-MM-DD}} · Owner: {{owner}} · Repos: {{repo → checkout path, 
 - Done: {{…}}
 - Remaining: {{…}}
 - Checkout / branch / PR: {{…}}
-- Checks run: {{command → result}}
+- Checks run: {{command → result @ commit or working tree}}
 - Blockers: {{none / …}}
 
 {{Update at every handoff, `Next:` first. At freeze: add the completion date and the implementation commits or PR links.}}
