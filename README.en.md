@@ -223,6 +223,7 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 | [`research`](skills/research/SKILL.md) | Background agent checks primary sources, writes cited findings to a Markdown file |
 | [`interview-me`](skills/interview-me/SKILL.md)                                      | One-question-at-a-time interview to extract real intent      |
 | [`kyant-intent`](skills/kyant-intent/SKILL.md)                                      | Owner states the problem first, then proposals beyond the ask, each with its cheapest test |
+| [`grilling`](skills/grilling/SKILL.md) | Stress-test a plan in rounds; each decision is the owner's call, a shared call or the agent's |
 | [`kyant-grill`](skills/kyant-grill/SKILL.md)                                        | `grilling` made quick: intent first, answers via a dialog    |
 | [`find-skills`](skills/find-skills/SKILL.md)                                        | Discover / install agent skills                              |
 | [`explain`](skills/explain/SKILL.md)                                                | Teach a concept, bug, or design decision in a chosen style   |
@@ -290,6 +291,7 @@ Installed under `~/.agents/skills` and symlinked into Claude Code / Codex. The C
 | [`stitch-extract-design-md`](skills/stitch-extract-design-md/SKILL.md) | [google-labs-code/stitch-skills](https://github.com/google-labs-code/stitch-skills) |
 | [`diagnosing-bugs`](skills/diagnosing-bugs/SKILL.md)             | [mattpocock/skills](https://github.com/mattpocock/skills)                                       |
 | [`research`](skills/research/SKILL.md) | [mattpocock/skills](https://github.com/mattpocock/skills) |
+| [`grilling`](skills/grilling/SKILL.md) | [mattpocock/skills](https://github.com/mattpocock/skills) |
 | [`shadcn`](skills/shadcn/SKILL.md)                               | [shadcn-ui/ui](https://github.com/shadcn-ui/ui)                                                 |
 | [`ponytail-review`](skills/ponytail-review/SKILL.md)             | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)                           |
 | [`ponytail-audit`](skills/ponytail-audit/SKILL.md)               | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)                           |
