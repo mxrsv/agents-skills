@@ -67,7 +67,7 @@ Started: {{YYYY-MM-DD}} · Owner: {{owner}} · Repos: {{repo → checkout path, 
 
 ## Status
 
-- Next: {{exactly one action, naming the Build order step it advances}}
+- Next: {{exactly one action; name the Build order step it advances when the spec has one}}
 - Done: {{…}}
 - Remaining: {{…}}
 - Checkout / branch / PR: {{…}}

@@ -45,7 +45,7 @@ Under docs/ use user/ for usage, internals/ for architecture, module boundaries 
 
 Follow workflow.md for creation criteria. Search active specs and legacy plans before starting docs/specs/YYYY-MM-DD-<slug>.md from ~/.claude/templates/spec.template.md. Keep one original path per scope, including cross-repo work. Move active legacy progress into its spec and mark the plan historical.
 
-Restate intent before recording confirmed Decisions in English. Keep inferred choices separate. Maintain requirements, acceptance criteria and Status (checkout, branch, PR, work remaining, checks and blockers). Freeze after acceptance or explicit supersession with dates and implementation references. Preserve history. Keep temporary evidence in scratch.
+Restate intent before recording confirmed Decisions in English. Keep inferred choices separate. Maintain requirements, acceptance criteria, build order and Status (next action, checkout, branch, PR, work remaining, checks and blockers). Freeze after acceptance or explicit supersession with dates and implementation references. Preserve history. Keep temporary evidence in scratch.
 
 ## Maintenance
 
