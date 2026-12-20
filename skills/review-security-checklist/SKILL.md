@@ -1,6 +1,6 @@
 ---
 name: review-security-checklist
-description: "Checklist for Security review of finished code: secrets, SSRF, injection, unsafe crypto, OWASP Top 10. For the build-time checklist while writing sensitive code, use security-review. Loaded by the code-reviewer and read-only-reviewer agents."
+description: "Checklist for Security review of finished code: secrets, SSRF, injection, unsafe crypto, OWASP Top 10. Loaded by the code-reviewer and read-only-reviewer agents."
 user-invocable: false
 ---
 
@@ -83,6 +83,3 @@ If you find a CRITICAL vulnerability, list it first with a detailed report and a
 
 **Run right away:** Production incidents, dependency CVEs, user security reports, before major releases.
 
-## Reference
-
-For detailed vulnerability patterns and code examples, Read `~/.claude/skills/security-review/SKILL.md`.

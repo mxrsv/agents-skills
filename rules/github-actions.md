@@ -23,5 +23,5 @@ Follow repository CI and release policy. No Claude-on-GitHub workflows by defaul
 ## Verification
 
 - Before committing workflow changes, require actionlint exit 0.
-- Flag .github changes as Risk in the PR. Use github-actions-hardening on public repositories before merge.
+- Flag .github changes as Risk in the PR.
 - Declare GitHub-only checks in the PR. After merge verify the relevant workflow run against the full merge SHA. Report pending, failed or unavailable verification accurately.

@@ -22,7 +22,7 @@ case "${1:-}" in
 esac
 EOF_MARK="__AGENT_RULES_EOF__"
 # Files the cloud rules point to by path but do not inline; copied verbatim into the VM.
-CLOUD_FILES="rules/docs.md rules/frontend.md rules/github-actions.md rules-on-demand/visual-defaults.md skills/task-workflow/SKILL.md templates/mock-shell.html templates/mock-shell.v1.html scripts/check-mock-shell.sh scripts/check-mock-render.mjs scripts/check-mock-css.mjs scripts/mock-inventory.mjs scripts/mock-lib.mjs"
+CLOUD_FILES="rules/docs.md rules/frontend.md rules/github-actions.md rules-on-demand/visual-defaults.md templates/mock-shell.html templates/mock-shell.v1.html scripts/check-mock-shell.sh scripts/check-mock-render.mjs scripts/check-mock-css.mjs scripts/mock-inventory.mjs scripts/mock-lib.mjs"
 # Antigravity truncates a rule file over 24,000 bytes on a line boundary; refuse instead of losing the tail.
 GEMINI_MAX_BYTES=24000
 

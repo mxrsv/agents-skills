@@ -203,11 +203,9 @@ The two reviewers load these through `skills:` or the Skill tool; they are not u
 | :- | :- |
 | [`review-typescript`](skills/review-typescript/SKILL.md) | Deep TypeScript/JS: types, async correctness, security |
 | [`review-react`](skills/review-react/SKILL.md) | Deep React/JSX: hooks, render performance, a11y |
-| [`review-database`](skills/review-database/SKILL.md) | PostgreSQL: query optimization, schema, Supabase practices |
-| [`review-security-checklist`](skills/review-security-checklist/SKILL.md) | OWASP Top 10, secrets, injection, SSRF (finished code; while writing, use `security-review`) |
+| [`review-security-checklist`](skills/review-security-checklist/SKILL.md) | OWASP Top 10, secrets, injection, SSRF |
 | [`review-silent-failures`](skills/review-silent-failures/SKILL.md) | Swallowed errors, bad fallbacks, missing error propagation |
 | [`review-swift`](skills/review-swift/SKILL.md) | Deep Swift: concurrency, ARC, value semantics, protocols |
-| [`review-go`](skills/review-go/SKILL.md) | Deep Go: error handling, goroutines, idioms |
 | [`review-rust`](skills/review-rust/SKILL.md) | Deep Rust: ownership, lifetimes, `unsafe`, error handling |
 | [`review-type-design`](skills/review-type-design/SKILL.md) | Grades types: are illegal states blocked (encapsulation, invariants, enforcement) |
 
@@ -221,15 +219,12 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | [`kyant-intent`](skills/kyant-intent/SKILL.md)                                      | Owner states the problem first, then proposals beyond the ask, each with its cheapest test |
 | [`grilling`](skills/grilling/SKILL.md) | Stress-test a plan in rounds; each decision is the owner's call, a shared call or the agent's |
-| [`explain`](skills/explain/SKILL.md)                                                | Teach a concept, bug, or design decision in a chosen style   |
 | [`tong-quan`](skills/tong-quan/SKILL.md) | Private Vietnamese overview page of a repo (`TONG-QUAN.html` from a fixed template, kept out of git via `.git/info/exclude`), regenerated only when a source doc changed, opened in the browser |
 
 ### Review, testing & verification
 
 | Skill                                                                | Description                                       |
 | -------------------------------------------------------------------- | ------------------------------------------------- |
-| [`security-review`](skills/security-review/SKILL.md)                 | Auth, input, secrets, payments                    |
-| [`docs-drift`](skills/docs-drift/SKILL.md)                           | Docs vs real code behavior (read-only by default) |
 | [`diagnosing-bugs`](skills/diagnosing-bugs/SKILL.md)                 | Hard bugs and performance regressions             |
 | [`detail-review`](skills/detail-review/SKILL.md) | Deep read-only post-build detail audit (1 agent for a single UI surface, seeded parallel slices for multi-file code/copy/links; measured crops + 3 action buckets) |
 
@@ -238,9 +233,7 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 | Skill                                                                      | Description                                    |
 | -------------------------------------------------------------------------- | ---------------------------------------------- |
 | [`kyant-ui-rules`](skills/kyant-ui-rules/SKILL.md) | Review a UI mock or build against `rules/frontend.md`, rule by rule |
-| [`kyant-visual-axis`](skills/kyant-visual-axis/SKILL.md) | Measure 11 visual axes (grid, spacing, sizes, colour, shape, numbers…) on native renders and live web pages, with pixel, page and code scripts; draw them on the image, fix in a mock |
 | [`stitch-extract-design-md`](skills/stitch-extract-design-md/SKILL.md) | `DESIGN.md` from a repo's source or a live URL; run it outside product repos, and take structure, not brand, from reference sites |
-| [`quality-gates`](skills/quality-gates/SKILL.md)                           | UI + code quality gates: study, probe, lint gates, primitives, state sheets, UI review |
 
 ### Sharing with Codex / Cursor
 

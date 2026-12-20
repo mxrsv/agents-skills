@@ -1,10 +1,10 @@
 # Word-count baseline for scripts/rule-budget.sh. Counts may only fall; lower with --lower.
 # Always-loaded target: 1500 words. Raising a line needs --accept and a reason in the commit.
-CLAUDE.md	557
-rules-on-demand/marketing-moments.md	457
+CLAUDE.md	548
+rules-on-demand/marketing-moments.md	442
 rules-on-demand/mcp-catalog.md	445
 rules-on-demand/visual-defaults.md	310
-rules/docs.md	513
+rules/docs.md	504
 rules/frontend.md	590
-rules/github-actions.md	215
-rules/workflow.md	602
+rules/github-actions.md	208
+rules/workflow.md	599

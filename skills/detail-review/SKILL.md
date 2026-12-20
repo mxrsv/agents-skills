@@ -28,7 +28,6 @@ If the scope needs more than 5 slices, finish the first batch and note the remai
 
 ## 3. Measure AND look — close up, with discipline
 
-- **Reuse existing tools first:** for web and native measurements, prefer `~/.claude/skills/kyant-visual-axis/scripts/` (`page.mjs`, `axis-lint.mjs`, `measure.py`, `oklch.py`, `scale-check.py`) before writing throwaway scripts.
 - **Run a programmatic sweep across real conditions** — always start from the **default visitor URL/state** (never pass `?shot`, `?capture`, or reduced-motion flags for the main pass, or motion-gated controls and pinned states stay hidden; test static/reduced-motion separately). Cover desktop, tablet, phone, themes, interactive tabs/sheets/popovers/dialogs, hover, keyboard focus, copy actions, and resize:
   - Computed **text contrast** on every visible text element against its actual painted background (both light and dark bands) and **focus-state contrast**.
   - **Geometry & distortion:** square/round icon buttons (`width === height`), clipped/overflowing text or rows, left/right edge alignment, container centering, and row-width drift across breakpoints.

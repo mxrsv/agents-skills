@@ -19,5 +19,3 @@ Opted-in products: TinySift (`~/Documents/Development/Personal/tinysift/`, every
 - **Do no marketing work in this session** (no asset, draft or post) unless the owner asks for it here. Why: it derails the task in hand.
 - A public claim outside the repo (landing page, store listing, an earlier post) that this change made wrong: warn in the reply; do not log it.
 - **Nothing counts:** write nothing about marketing, not even that you checked. Why: a "no moment" line on every reply is the noise this rule must not add.
-
-A session that works an item follows `~/.claude/skills/marketing/references/house-method.md` from step 1, then ticks the item.

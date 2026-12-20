@@ -96,7 +96,7 @@ if [ -f "$root/AGENTS.md" ] && [ -f "$root/package.json" ]; then
 fi
 
 if [ "$problems" -gt 0 ]; then
-  echo "→ $problems vấn đề. Gợi ý: /docs-drift để audit sâu (read-only)."
+  echo "→ $problems vấn đề."
   exit 1
 fi
 exit 0

@@ -51,5 +51,5 @@ Restate intent before recording confirmed Decisions in English. Keep inferred ch
 
 - Update the owning document when an approved decision or described behavior changes. Update affected skills, templates, verification and relative source links together. Review existing README and CHANGELOG for public changes.
 - Fix in-scope drift in living docs. Report other drift with file and line. Return reviews in chat unless directed elsewhere. Respect read-only scope and use external trackers only on request.
-- Before relevant commits run `bash ~/.claude/scripts/docs-anchors.sh <repo>`. Resolve introduced failures. Check active spec links separately. Run docs-drift before releases and resolve findings in scope.
+- Before relevant commits run `bash ~/.claude/scripts/docs-anchors.sh <repo>`. Resolve introduced failures. Check active spec links separately.
 - Use write-rule for global instructions. Identify replaced rules, preserve safeguards and check dependencies, generated copies and representative scenarios. Target 1,500 always-loaded words where practical. Measure each runtime separately and preserve essential behavior.

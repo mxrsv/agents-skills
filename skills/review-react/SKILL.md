@@ -152,7 +152,6 @@ Always include the file path and line number. Quote the offending snippet when i
 ## Related
 
 - Checklists: `review-typescript` (generic TS/JS, invoked alongside on `.tsx`/`.jsx`), `review-security-checklist` (project-wide audit)
-- Skills: `vercel-react-best-practices`
 
 ---
 
