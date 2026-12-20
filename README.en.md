@@ -192,8 +192,6 @@ Claude Code discovers these via the `Agent` tool (frontmatter `description`). Co
 | [`code-reviewer`](agents/code-reviewer.md) | Severity-ranked diff review (CRITICAL / HIGH / MEDIUM / LOW); loads a checklist per file type |
 | [`read-only-reviewer`](agents/read-only-reviewer.md) | Fresh, read-only eyes on a mock, a built feature or a codebase, driven by a brief |
 | [`Explore`](agents/explore.md) | Overrides built-in Explore: read-only codebase search on Haiku (`effort: high`) to cut cost |
-| [`analyst`](agents/analyst.md) | Research, market/competitive analysis, brainstorming facilitation; returns drafts as text for review |
-| [`doc-updater`](agents/doc-updater.md) | Keeps living docs (`README`, `CHANGELOG`, `docs/`) in line with code |
 
 ### Review checklists (skills)
 
