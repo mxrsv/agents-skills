@@ -1,6 +1,6 @@
 ---
 name: detail-review
-description: Deep, read-only detail review of a finished page, screen, or feature — grounds in repo rules and active specs, checks in-flight work, uses 1 agent for a single UI surface or parallel seeded slices for multi-file code/copy/link audits, requires measured close-up evidence, and sorts faults into Fix now, Quick question, and Needs design. Use on "review tiểu tiết", "soi tiểu tiết", "detail review", or a deep post-build audit after the main flow works. Not for pre-code mocks (mock-review), structural break-testing (build-review), diff correctness (/code-review), or visual redesign (impeccable).
+description: Deep, read-only detail review of a finished page, screen, or feature — grounds in repo rules and active specs, checks in-flight work, uses 1 agent for a single UI surface or parallel seeded slices for multi-file code/copy/link audits, requires measured close-up evidence, and sorts faults into Fix now, Quick question, and Needs design. Use on "review tiểu tiết", "soi tiểu tiết", "detail review", or a deep post-build audit after the main flow works. Not for pre-code mocks (mock-review), structural break-testing (build-review) or diff correctness (/code-review).
 ---
 
 # Detail review
