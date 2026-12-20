@@ -20,7 +20,7 @@ Each row follows a section of the Claude Code best-practices page; the link is t
 
 ## Multi-session
 
-- Write the spec in `docs/specs/` with a `## Status` updated at each handoff, using the shared spec template. No plan file.
+- Write the spec in `docs/specs/` with a `## Build order` and a `## Status` whose `Next:` line (exactly one action) is updated at each handoff, using the shared spec template. No plan file.
 - Source: [Give Claude a check to run](https://code.claude.com/docs/en/best-practices#give-claude-a-check-to-run) (`/goal`), [Brainstorm with Claude first](https://code.claude.com/docs/en/best-practices#brainstorm-with-claude-first).
 
 ## Idea work

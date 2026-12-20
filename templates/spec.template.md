@@ -59,14 +59,21 @@ Started: {{YYYY-MM-DD}} · Owner: {{owner}} · Repos: {{repo → checkout path, 
 
 - {{Unresolved, with the recommended answer. Remove when settled and move the answer to Decisions.}}
 
+## Build order
+
+1. {{A step that runs and can be checked on its own. Verify: command or flow walk → passing result.}}
+
+{{3 to 5 steps, hardest assumption first. Mark steps that can run in parallel. Seed from the grilling summary; whoever writes the spec fills this. A one-step task omits this section.}}
+
 ## Status
 
+- Next: {{exactly one action, naming the Build order step it advances}}
 - Done: {{…}}
 - Remaining: {{…}}
 - Checkout / branch / PR: {{…}}
 - Checks run: {{command → result}}
 - Blockers: {{none / …}}
 
-{{Update at every handoff. At freeze: add the completion date and the implementation commits or PR links.}}
+{{Update at every handoff, `Next:` first. At freeze: add the completion date and the implementation commits or PR links.}}
 
 /goal {{one condition built from the acceptance criteria}}
