@@ -9,7 +9,12 @@ TRIAL v1, 2026-12-20 → TinySift 0.17 release or 2027-01-17, whichever comes fi
 
 ## Levels
 
-- **Objective**: what a release does for users. The owner's call. If none, propose one sentence with evidence from PRODUCT.md. Challenge the owner's Objective with evidence when it conflicts with PRODUCT.md or real data; never change it yourself.
+- **Objective**: what a release does for users. The owner's call. If none, build it from small questions:
+  1. Settle what can be verified yourself (regressions, overdue release, open issues, PRODUCT.md); don't ask the owner about it.
+  2. Ask 3–4 small questions, each answerable in a few words, only on judgement and decisions (who the release serves, what to show users, a date). Add a recommendation only when evidence supports it; for what only the owner knows (user requests, plans, constraints), ask plainly.
+  3. Combine the answers into one sentence; the owner confirms or edits it.
+
+  Challenge the owner's Objective with evidence when it conflicts with PRODUCT.md or real data; never change it yourself.
 - **Task**: project priority, from the ladder (§3).
 - **Step**: inside a task, from the spec's build order and `Next:` line. If missing, infer from spec and git and say so.
 
@@ -20,7 +25,7 @@ Before proposing, re-verify every fact the proposal rests on: PR merged? Feature
 - Another thread or PR already owns the task → report its status with its link; don't propose redoing it.
 - Two sessions on one scope with different conclusions → rung 2.
 
-Don't: say a feature reaches users because its PR merged (#208/#210 sat behind an off switch).
+Don't: say a feature reaches users because its PR merged; check that its switch is on in the release build.
 
 ## 2. Exit criteria for an Objective
 
