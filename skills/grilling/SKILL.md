@@ -11,6 +11,8 @@ The **frontier** is every decision whose prerequisites are settled. Ask it in ro
 
 Finding facts is your job. When a question needs a fact from the code, data or tools, look it up (a sub-agent if it is slow) and ask the questions that do not depend on it meanwhile. Never ask the user for something you could look up.
 
+A fact the user will decide on is checked first, in code, data or observed behavior, and cited (`file:line`); memory is not a check, and a doc line about behavior is confirmed in code. If it could change the decision, check it before asking the user to choose. When it cannot be checked, say so and what would settle it. Label an inference or a guess as one.
+
 Finding the questions is your job too. While you read, look for decisions neither of you has raised: existing behavior the plan touches, constraints, your own unstated assumptions, realistic ways it fails. Keep looking as answers come in, since a later answer can expose a new branch. Add a branch only when it could change the outcome, scope or build; note the rest without widening the task. Scale the digging to risk and uncertainty: a label change needs none of it.
 
 If a confirmed intent or spec is already in the conversation, start from it. If the root is unclear (what is wrong, for whom, what success looks like), run `kyant-intent` first.

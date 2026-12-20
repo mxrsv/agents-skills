@@ -13,6 +13,8 @@ any solution from the agent. That order is the point: a solution shown first bec
 Read the code, `PRODUCT.md`, `DESIGN.md` and the specs that touch the ask. Never ask what they already answer.
 Do not turn what you read into options yet.
 
+A fact the owner will decide on is checked first, in code, data or observed behavior, and cited (`file:line`); memory is not a check, and a doc line about behavior is confirmed in code. If it could change the decision, check it before asking the owner to choose. When it cannot be checked, say so and what would settle it. Label an inference or a guess as one. This covers the lines of the Lock too.
+
 ## 2. Ask
 
 - **First round, open and without a guess:** what is wrong today, for whom, and what is true when it is solved.
