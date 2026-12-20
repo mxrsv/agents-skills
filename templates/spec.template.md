@@ -9,6 +9,7 @@ Started: {{YYYY-MM-DD}} · Owner: {{owner}} · Repos: {{repo → checkout path, 
 {{One paragraph: what is true when this is done, and for whom.}}
 
 - Demand evidence: {{Why we believe someone needs this. "None yet, the owner's own need" is a valid answer.}}
+- Pre-build test: {{Only when one was agreed: what is tried, by whom, and the result that stops or changes the build. Before implementation, record the test result here, or the owner's explicit decision to defer or skip it.}}
 - Post-ship check: {{Only when a keep/change/stop decision follows the ship: what to look at, the threshold and the review date. No telemetry → name the real feedback to look for.}}
 
 {{Omit each item when it does not apply.}}

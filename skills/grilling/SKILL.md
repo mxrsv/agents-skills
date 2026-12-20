@@ -15,7 +15,7 @@ A fact the user will decide on is checked first, in code, data or observed behav
 
 Finding the questions is your job too. While you read, look for decisions neither of you has raised: existing behavior the plan touches, constraints, your own unstated assumptions, realistic ways it fails. Keep looking as answers come in, since a later answer can expose a new branch. Add a branch only when it could change the outcome, scope or build; note the rest without widening the task. Scale the digging to risk and uncertainty: a label change needs none of it.
 
-If a confirmed intent or spec is already in the conversation, start from it. If the root is unclear (what is wrong, for whom, what success looks like), run `kyant-intent` first.
+If a confirmed intent or spec is already in the conversation, start from it. Its locked lines (success, constraint, out of scope) and agreed tests (pre-build, post-ship) are binding: carry them unchanged into the summary and the spec. Changing, weakening (required to recommended), postponing or dropping one is the user's decision: name it and get a yes. If the root is unclear (what is wrong, for whom, what success looks like), run `kyant-intent` first.
 
 Write every question as what changes for the user or the product under each answer, never as a bare term to look up. A choice about how something looks goes on a mock with switches, not in text.
 
@@ -54,6 +54,6 @@ The session ends when the frontier is empty, no blocking gap remains, the user's
 - **Key decisions:** each numbered (D1, D2 …) with its reason, marked user's, shared or `tự chốt`.
 - **Accepted trade-offs:** what we give up.
 - **Non-goals:** what we are not doing.
-- **Verification:** how we will know it works, one check per key decision.
+- **Verification:** how we will know it works, one check per key decision, plus each test carried from the intent with who runs it and when.
 
 A decision with no way to check it is a gap. If the gap could change what gets built, the plan is not ready: keep asking. Otherwise name it under the summary as a known gap. If a spec follows, the summary seeds it and later briefs cite the D numbers. Confirming the summary does not authorize the build; that follows `~/.claude/CLAUDE.md` (Authorization).

@@ -77,6 +77,7 @@ Then one line: what was ruled out and why. Recommend one.
 ## 6. Decide and hand off
 
 The owner picks, or names something else. When material design decisions remain, carry the locked intent, the chosen
-direction, its evidence, assumptions and open questions into `grilling`. Otherwise go to the spec. Run or schedule the Pre-build test
-before the build. Either way Evidence and Post-ship check go to the template's Demand evidence and Post-ship check, and `Later` items stay out of scope unless the
+direction, its evidence, assumptions and open questions into `grilling`. Otherwise go to the spec. The Pre-build test of the
+picked proposal runs before the build: say who runs it and when. Only the owner can move, weaken or drop it or a locked line.
+Either way Evidence, Pre-build test and Post-ship check go to the template's fields of those names (Evidence to Demand evidence), and `Later` items stay out of scope unless the
 owner picks them. Whether work starts follows `~/.claude/CLAUDE.md` (Authorization).
