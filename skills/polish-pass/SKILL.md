@@ -78,8 +78,9 @@ Draw both levels of every proposal.
 
 - A static, self-contained HTML mock built from the repo's real tokens, the same region and scale as its Before crop,
   with a small `mock` label. Parts that do not change stay identical to the Before.
-- Screenshot it headless with a throwaway profile and no server, never in a visible window (`<Chrome>` is a Chromium
-  browser's binary; on macOS `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`):
+- Screenshot it headless with a throwaway profile and no server, never in a visible window, which `rules/workflow.md`
+  allows for a static mock (`<Chrome>` is a Chromium browser's binary; on macOS
+  `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`):
   `"<Chrome>" --headless=new --user-data-dir="$(mktemp -d)" --hide-scrollbars --force-device-scale-factor=2 --window-size=<w>,<h> --screenshot=<out.png> file://<mock.html>`
 - Read your own screenshot beside the Before. At most two fix rounds. A picture you think is weaker is still shown, with
   that view under `For and against`.
