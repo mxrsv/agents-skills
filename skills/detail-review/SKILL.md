@@ -1,40 +1,60 @@
 ---
 name: detail-review
-description: Deep, read-only detail review of a finished page, screen, or feature — grounds in repo rules and active specs, checks in-flight work, uses 1 agent for a single UI surface or parallel seeded slices for multi-file code/copy/link audits, requires measured close-up evidence, and sorts faults into Fix now, Quick question, and Needs design. Use on "review tiểu tiết", "soi tiểu tiết", "detail review", or a deep post-build audit after the main flow works. Not for pre-code mocks (mock-review), structural break-testing (build-review) or diff correctness (/code-review).
+description: Deep, read-only detail review of a finished page, screen, or feature — grounds in repo rules and active specs, checks in-flight work, uses 1 fresh reviewer for a single UI surface or parallel seeded slices for multi-file code/copy/link audits, requires measured close-up evidence, and sorts faults into Fix now, Quick question, and Needs design. Use on "review tiểu tiết", "soi tiểu tiết", "detail review", or a deep post-build audit after the main flow works. Not for pre-code mocks (mock-review), structural break-testing (build-review), a screen that works but looks poor (polish-pass), a rule-by-rule UI check (kyant-ui-rules) or diff correctness (/code-review).
+argument-hint: "<page, screen or feature> [running URL] [slices]"
 ---
 
 # Detail review
 
-Run after the main flow works. Stay strictly read-only until the owner picks what to fix.
+Run after the main flow works. Stay strictly read-only until the owner picks what to fix. Evidence goes to
+`~/scratch/detail-review/<repo>-<YYYY-MM-DD>/`.
 
 ## 1. Ground and scope first
 
 Read the repo's `AGENTS.md`, `PRODUCT.md`, `DESIGN.md`, active spec, and `~/.claude/rules/frontend.md` (Universal requirements) before judging anything. Check in-flight work (`git worktree list`, open PRs, dirty files) so you do not duplicate or collide with active tracks.
 
-Write down three short lists before inspecting:
+Write down four short lists before inspecting:
 - **Decided** — owner-approved choices (never flag these as findings).
 - **Known** — documented gaps or work already in flight (mention only as known, never as new findings).
 - **Rules with `file:line`** — concrete repo constraints to test against.
+- **Capture limits** — what this run may render. Invoking this skill is not permission to start a server or run Playwright on the app (`rules/workflow.md`). Ask the owner once, in the first message: "May I run headless Playwright against <URL you already have running>?" Without a yes, use the repo's own capture tool if it needs neither, recent renders, or screenshots the owner gives. Never start a dev server yourself.
 
-## 2. Choose the inspection mode
+## 2. Who reviews, and how to split
 
-- **Single UI page or screen (web or native):** run **1 agent** (Sonnet or Opus) end-to-end across viewports and states. Keeping visual continuity catches cross-section drift better than splitting.
-- **Multi-file code, copy, states, or cross-surface links:** split into **3–5 narrow slices** (owner-named slices, or the sharpest subset for the surface) and spawn one read-only subagent per slice in parallel.
-  - Seed each subagent with a concrete brief: exact files/scope, exclusions, rules with `file:line`, Decided/Known lists, required evidence format, and a short output cap.
-  - Haiku (`Explore`) is fine for seeded code, copy, or icon slices; use Sonnet/Opus for subtle state or routing logic.
+The session that built the surface never judges it. It may capture (section 3); the verdicts come from agent
+`read-only-reviewer`, briefed with the four lists, the evidence folder and the checks below. A model the owner names wins;
+otherwise use the strongest model on offer for a single surface or subtle state and routing logic, a lighter one for seeded
+code, copy or icon slices. Where the runtime has no `read-only-reviewer`, start a fresh subagent and paste the Limits,
+Evidence and Report sections of `~/.claude/agents/read-only-reviewer.md` into its brief.
+
+- **Single UI page or screen:** **1 reviewer** end-to-end across sizes and states. Keeping visual continuity catches cross-section drift better than splitting.
+- **Multi-file code, copy, states, or cross-surface links:** split into **3–5 narrow slices** (owner-named slices, or the sharpest subset for the surface) and run one reviewer per slice in parallel.
+  - Seed each with a concrete brief: exact files/scope, exclusions, rules with `file:line`, Decided/Known lists, required evidence format, and a short output cap.
   - Before reporting, the coordinator must re-open every `file:line` in **Fix now** to confirm it directly.
 
 If the scope needs more than 5 slices, finish the first batch and note the remainder for the next session rather than cramming one agent.
 
 ## 3. Measure AND look — close up, with discipline
 
-- **Run a programmatic sweep across real conditions** — always start from the **default visitor URL/state** (never pass `?shot`, `?capture`, or reduced-motion flags for the main pass, or motion-gated controls and pinned states stay hidden; test static/reduced-motion separately). Cover desktop, tablet, phone, themes, interactive tabs/sheets/popovers/dialogs, hover, keyboard focus, copy actions, and resize:
-  - Computed **text contrast** on every visible text element against its actual painted background (both light and dark bands) and **focus-state contrast**.
-  - **Geometry & distortion:** square/round icon buttons (`width === height`), clipped/overflowing text or rows, left/right edge alignment, container centering, and row-width drift across breakpoints.
-  - **Numbers & copy consistency:** cross-check figures, terms, versions, and promises across sections and illustrations.
-- **Look at every major section with your eyes (10–18 crops):** DOM probes miss visual seams, clipped descenders, bar/corner bleed, illustration mismatches, and layout balance. Capture 2x crops of every major section (desktop + tablet/phone) and key interactive states to scratch, **actually read 1 crop per major section plus flagged close-ups** (~10–18 images total — never skip visual reading, and never dump 60+ raw screenshots into one context).
+The reviewer does not open a browser. The coordinator runs the captures and measurements inside the capture limits and
+hands the reviewer the files. Always start from the **default visitor URL/state**: never pass `?shot`, `?capture`, or
+reduced-motion flags for the main pass, or motion-gated controls and pinned states stay hidden; test static/reduced-motion
+separately. Cover each size the surface supports, both themes, tabs/sheets/popovers/dialogs, hover, keyboard focus, copy
+actions and resize.
+
+| Check | Web, with headless allowed | Native, or no headless |
+| --- | --- | --- |
+| Overflow, clipped text or controls, overlap, shift between states | `node ~/.claude/scripts/layout-check.mjs <URL> --size <compact\|regular\|wide> [--theme dark] [--steps steps.mjs] --json <evidence>/layout-<size>.json` per size. Exit 0 clean, 1 findings, 2 not checked. Playwright comes from the repo or `PLAYWRIGHT_DIR`. | From crops and layout code. |
+| Text and focus-state contrast against the actual painted background (light and dark bands) | No shared script: a probe saved in the evidence folder, run in the same headless page, computing contrast per visible text element and per focused control. | From the color tokens in code, sampled against crops. Mark unsampled pairs `not verified`. |
+| Geometry: icon buttons square or round (`width === height`), left/right edge alignment, container centering, row-width drift across sizes | Same probe. | From frame and padding constants in code, then crops. |
+| Visual seams, clipped descenders, bar/corner bleed, illustration mismatch, layout balance | 2x crops of every major section and key state. The reviewer reads 1 per major section plus flagged close-ups, ~10–18 in total, never 60+ in one context. | Same, from the repo's capture tool or owner screenshots. |
+| Numbers, terms, versions and promises across sections and illustrations | Reading and search in source and copy. | Same. |
+
+A check that did not run is listed as `not verified` with the reason (no URL, no headless, no native capture), never
+dropped.
+
 - **Walk the flow** against the spec's Behavior lines (or the built flow when there is no spec): entry and first open, the exit after the main action (including the last item), cancel and back, and each touched existing feature. Where the spec is silent, follow the app's existing convention; a small open choice goes to Quick question, a missing state or flow to Needs design.
-- **Cite exact proof:** section + viewport + measured vs expected (plus crop path) for UI; `file:line` + observed path for code.
+- **Cite exact proof:** section + size + measured vs expected (plus crop path) for UI; `file:line` + observed path for code.
 - **Faults only:** no "Strengths" section and no "looks good" padding.
 
 ## 4. Sort into 3 action buckets
@@ -44,8 +64,12 @@ Deduplicate findings and present:
 2. **Quick question** — spec/code contradictions, unsourced claims or numbers, or small trade-offs: one line each, max 2 options with ★ recommended.
 3. **Needs design** — layout changes or missing UI states/flows that need owner direction before code: grouped so the owner can open one dedicated design session.
 
-Note anything you could not verify (e.g., real Safari, real phone, live runtime).
+Then **Not verified**: every check from section 3 that did not run, and what only a real device shows (real Safari, real phone, live runtime).
 
 ## 5. Stop, then optional round 2
 
 Stop and wait for the owner's pick. After authorized fixes ship, run at most **one** deeper re-review round on the changed areas and round-1 blind spots, then stop.
+
+**Done when:** the report has the three buckets and Not verified, every Fix now `file:line` was re-opened by the
+coordinator, every section 3 check either ran with its evidence path or is listed under Not verified, and nothing in the
+repo changed.
