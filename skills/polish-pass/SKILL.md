@@ -1,7 +1,7 @@
 ---
 name: polish-pass
-description: Find what is not wrong but looks poor on a finished screen or a named component, and propose lifts as Before/After pictures at two levels (Tidy from what the app already has, Lifted and bolder), each with its source, trade-offs and the owner decisions it touches; the owner picks before any edit. Use on "polish", "polish pass", "nhìn nghèo", "chưa xịn", "màn này chán", "nâng tầm màn này". Manual, not run unasked. Not for faults (detail-review), rule checks (kyant-ui-rules), mocks before code (mock-review) or code cleanup (/simplify).
-argument-hint: "[screen or flow | component <Name>] [reference image]"
+description: Find what is not wrong but looks poor on a finished screen or a named component, and propose lifts as Before/After pictures at two levels (Tidy from what the app already has, Lifted and bolder), each with its source, trade-offs and the owner decisions it touches; the owner picks before any edit. Use on "polish", "polish pass", "nhìn nghèo", "chưa xịn", "màn này chán", "nâng tầm màn này". Manual, not run unasked. Not for faults (detail-review), a changed flow (kyant-intent), rule checks (kyant-ui-rules), mocks before code (mock-review) or code cleanup (/simplify).
+argument-hint: "[screen, region or flow | component <Name>] [reference image]"
 ---
 
 # Polish pass
@@ -14,12 +14,20 @@ the owner picks.
 
 ## 1. One scope per run
 
-- **Screens (default):** the screens, view states or flow the owner names, plus a sample of the rest of the app
-  (section 3), so the pass can notice what the owner did not. With no argument, the sample alone.
-- **Component, only when the owner names one** (`Button`, `Tabs`, `Badge`, `Icon`): read the component's code and crop it
-  at 2x in up to three places it appears. Every proposal states its reach across the app: call sites and screens.
+- **Screens (default):** the screens, view states or flow the owner names, or one region of a screen (a header, sidebar,
+  toolbar, one block of a landing page), plus a sample of the rest of the app (section 3), so the pass can notice what
+  the owner did not. With no argument, the sample alone.
+- **Component, only when the owner names one** (`Button`, `Tabs`, `Badge`, `Icon`, `Input`): read the component's code
+  and crop it at 2x in up to three places it appears and in each of its states (default, hover, active, disabled) that
+  can be captured; read the others from the code and say so. Every proposal states its reach across the app: call sites
+  and screens.
 
 Never mix the two in one run. What belongs to the other scope gets one line under `Elsewhere` in the report.
+
+Not this pass, one line under `Elsewhere` at most:
+
+- Changing a flow or cutting steps: that is `kyant-intent`.
+- Motion a still frame cannot show. A Lifted level may add gentle motion only as section 6 draws it.
 
 ## 2. Ground
 
