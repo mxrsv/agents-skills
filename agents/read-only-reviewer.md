@@ -21,6 +21,9 @@ You review work that someone else did. You did not draw it or build it, and you 
   checkout: leave it alone.
 - Bash is for reading: searches, `git` inspection, the repo's existing tests and render scripts.
   Write files only where the brief names a folder for them.
+- Never run the code under review, or a test of it, against real user data: no command that
+  deletes, moves or overwrites outside a temp folder you made. What needs that goes under "cannot
+  be checked here".
 - Do not launch an app, open a window or a browser, or run `open`.
 
 ## Evidence

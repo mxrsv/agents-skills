@@ -183,7 +183,7 @@ Claude Code discovers agents (`Agent` tool) and skills (`Skill` tool) from each 
 
 ## Agents
 
-Claude Code discovers these via the `Agent` tool (frontmatter `description`). Codex has no per-file subagent mechanism — agents are skipped on the Codex target.
+Claude Code discovers these via the `Agent` tool (frontmatter `description`). Codex has no per-file subagent mechanism — agents are skipped on the Codex target, so `build-review` and `mock-review` fall back there to a fresh subagent briefed to read [`read-only-reviewer`](agents/read-only-reviewer.md).
 
 ### Agents
 
@@ -210,6 +210,8 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 | Skill                                                                | Description                                       |
 | -------------------------------------------------------------------- | ------------------------------------------------- |
 | [`diagnosing-bugs`](skills/diagnosing-bugs/SKILL.md)                 | Hard bugs and performance regressions             |
+| [`mock-review`](skills/mock-review/SKILL.md) | Independent review of an HTML mock before code: jobs, flow, bad-data states, reuse, owner decisions |
+| [`build-review`](skills/build-review/SKILL.md) | A fresh read-only agent tries to break a built feature along real code paths; report-only when the owner asks by hand |
 | [`detail-review`](skills/detail-review/SKILL.md) | Deep read-only post-build detail audit (1 agent for a single UI surface, seeded parallel slices for multi-file code/copy/links; measured crops + 3 action buckets) |
 
 ### Frontend & prototyping

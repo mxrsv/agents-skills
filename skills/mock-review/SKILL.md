@@ -32,7 +32,10 @@ Each step must pass before the next. Record failures and respect the review limi
 6. **Show.** `~/.claude/scripts/open-in-browser.sh <mock.html>` opens it only after all preceding checks pass for this exact file.
 
 A mock is where a decision is cheapest to change. Agent `read-only-reviewer` reviews it, never the
-session that drew it; a model the owner names wins. It reports; it changes nothing.
+session that drew it; a model the owner names wins. It reports; it changes nothing. Where the
+runtime has no such agent (Codex and others do not load `~/.claude/agents/`), start one fresh
+subagent whose brief opens with: read `~/.claude/agents/read-only-reviewer.md` and follow its
+Limits, Evidence and Report sections.
 
 Give it the mock, the spec with the owner's confirmed decisions, the app's design doc and
 shared blocks, what the engine can actually do, real sample data, and the owner's taste in three to
