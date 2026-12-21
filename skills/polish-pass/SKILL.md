@@ -76,6 +76,9 @@ as second-class because another level borrows from the app, or because you like 
 | For and against | Plain strengths and weaknesses, including ones that count against your own idea. |
 | Not verified | Motion, extreme values, the real window, whatever applies. |
 
+End each proposal with one line, `My pick: Tidy`, `Lifted` or `Skip`, and the reason. It is an opinion beside the
+pictures: both levels are still drawn in full and shown as equals, and the owner's eye decides (owner, 2026-12-21).
+
 A reference image from the owner is a source for a pattern, never for another product's identity without approval
 (`rules/frontend.md`). Use one when given. Otherwise draw without it and end the report with one line offering to redraw
 a Lifted level from a reference the owner has.
@@ -117,5 +120,5 @@ Trial log, `~/scratch/polish-pass-trial.md` (create it when missing):
 
 ## Done when
 
-Every picture has a verdict. Every proposal has both levels with every field. Every picture is labeled with what it is.
+Every picture has a verdict. Every proposal has both levels with every field and a pick. Every picture is labeled with what it is.
 Nothing outside `~/scratch/` changed. The log line is written.
