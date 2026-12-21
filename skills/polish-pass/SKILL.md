@@ -93,13 +93,15 @@ Draw both levels of every proposal.
 - Read your own screenshot beside the Before. At most two fix rounds. A picture you think is weaker is still shown, with
   that view under `For and against`.
 - Motion: say what moves, for how long and what Reduce Motion shows; draw the resting frame.
+- One composite per proposal: a single PNG with Before, Tidy and Lifted left to right at the same scale, each labeled
+  with what it is (`real window, <date>`, `mock, from what the app has`, `mock, bolder`). The owner grades from it.
 
 Work in `~/scratch/<YYYY-MM-DD>-polish-<slug>/`. These are proposal pictures, not build-ready mocks: the Mock review
 steps of `rules/frontend.md` apply to a pick before it is built, not to these pictures.
 
 ## 7. Present, stop, log
 
-Show the verdict lines, then each proposal as Before, Tidy and Lifted side by side with its fields, then `Elsewhere`
+Show the verdict lines, then each proposal as its composite with its fields, then `Elsewhere`
 and the faults, when there are any. Then stop.
 
 The owner picks. A pick is built under the repo's own rules: a change to layout or flow goes through `rules/frontend.md`
