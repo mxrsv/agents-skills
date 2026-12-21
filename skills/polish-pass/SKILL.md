@@ -63,8 +63,11 @@ to 15 pictures that cover its kinds of surface and state.
 - **Lifted:** bolder. It may change composition, shape, a sheet's size or add gentle motion, and still reads as this
   product.
 
-Draw both and let the owner's eye grade them (owner, 2026-12-21). An own idea is never held back, ranked down or shown
-as second-class because another level borrows from the app, or because you like it less. For each level state:
+Each level must differ at a glance from the one before it (Tidy from Before, Lifted from Tidy). Draw every level that
+clears that bar and let the owner's eye grade them (owner, 2026-12-21). Never draw a near-twin to fill a slot; when a
+place has no reasonable direction that looks different, write `no Tidy worth drawing here` or `no Lifted worth drawing
+here` with one line of why. Never omit a level because an own idea seems weak or touches an earlier decision, and never
+hold back, rank down or show an own idea as second-class: draw it with its fields. For each drawn level state:
 
 | Field | Content |
 | --- | --- |
@@ -77,7 +80,7 @@ as second-class because another level borrows from the app, or because you like 
 | Not verified | Motion, extreme values, the real window, whatever applies. |
 
 End each proposal with one line, `My pick: Tidy`, `Lifted` or `Skip`, and the reason. It is an opinion beside the
-pictures: both levels are still drawn in full and shown as equals, and the owner's eye decides (owner, 2026-12-21).
+pictures: every drawn level is shown in full as an equal, and the owner's eye decides (owner, 2026-12-21).
 
 A reference image from the owner is a source for a pattern, never for another product's identity without approval
 (`rules/frontend.md`). Use one when given. Otherwise draw without it and end the report with one line offering to redraw
@@ -85,7 +88,7 @@ a Lifted level from a reference the owner has.
 
 ## 6. After pictures
 
-Draw both levels of every proposal.
+Draw every level kept in section 5.
 
 - A static, self-contained HTML mock built from the repo's real tokens, the same region and scale as its Before crop,
   with a small `mock` label. Parts that do not change stay identical to the Before.
@@ -96,16 +99,18 @@ Draw both levels of every proposal.
 - Read your own screenshot beside the Before. At most two fix rounds. A picture you think is weaker is still shown, with
   that view under `For and against`.
 - Motion: say what moves, for how long and what Reduce Motion shows; draw the resting frame.
-- One composite per proposal: a single PNG with Before, Tidy and Lifted left to right at the same scale, each labeled
-  with what it is (`real window, <date>`, `mock, from what the app has`, `mock, bolder`). The owner grades from it.
+- One composite per proposal: a single PNG showing Before and every drawn level at the same scale, readable at chat
+  width (~728 px): stack top to bottom (`Before`, then `Tidy`, then `Lifted`) for wide strips, and place left to right
+  only when the panels stay readable side by side. Label each panel (`real window, <date>`, `mock, from what the app
+  has`, `mock, bolder`). The owner grades from it.
 
 Work in `~/scratch/<YYYY-MM-DD>-polish-<slug>/`. These are proposal pictures, not build-ready mocks: the Mock review
 steps of `rules/frontend.md` apply to a pick before it is built, not to these pictures.
 
 ## 7. Present, stop, log
 
-Show the verdict lines, then each proposal as its composite with its fields, then `Elsewhere`
-and the faults, when there are any. Then stop.
+Show the verdict lines, then each proposal as its composite with its fields (and any omitted level's one-line reason),
+then `Elsewhere` and the faults, when there are any. Then stop.
 
 The owner picks. A pick is built under the repo's own rules: a change to layout or flow goes through `rules/frontend.md`
 (mock, `mock-review`) first, a touched decision is recorded where the repo keeps decisions, and a frozen release scope
@@ -120,5 +125,6 @@ Trial log, `~/scratch/polish-pass-trial.md` (create it when missing):
 
 ## Done when
 
-Every picture has a verdict. Every proposal has both levels with every field and a pick. Every picture is labeled with what it is.
-Nothing outside `~/scratch/` changed. The log line is written.
+Every picture has a verdict. For every proposal, each level is either drawn with every field or marked not worth drawing
+with one line of why, followed by a pick. Every picture is labeled with what it is. Nothing outside `~/scratch/` changed.
+The log line is written.
