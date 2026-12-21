@@ -189,6 +189,12 @@ JS
   expect "flip guard: ... and the extra time is stored"           has '"recheckSeconds":' "$(cat "$INC/gate.json")"
   out=$(rungate)
   expect "flip guard: the majority verdict is what gets cached"   has "same    cached layout=b" "$out"
+  # A signed-out Antigravity CLI opens Google sign-in on every `agy -p`: the gate must stop at the `agy models` probe.
+  printf '#!/bin/sh\necho "$@" >> "$FAKE_AGY_LOG"\n[ "$1" = models ] && { echo "Please sign in" >&2; exit 1; }\nexit 0\n' > "$W/agy-signed-out"
+  chmod +x "$W/agy-signed-out"; rm -f "$W/signed-out.log"
+  out=$(FAKE_AGY_LOG="$W/signed-out.log" AGY_BIN="$W/agy-signed-out" node "$D/mock-gate.mjs" "$INC/index.html" --themes dark --sizes regular --full 2>&1)
+  expect "signed-out agy: the gate stops before judging"          fail "Antigravity CLI is signed out" "$out"
+  [ "$(cat "$W/signed-out.log")" = models ] && { pass=$((pass+1)); echo "PASS: ... and only the sign-in probe ran"; } || { fail=$((fail+1)); echo "FAIL: signed-out agy was asked to judge"; echo "  calls: $(cat "$W/signed-out.log")"; }
   sed 's/^Judge every pair on these four axes/Judge each pair on these four axes/' "$D/mock-gate-brief.md" > "$W/brief-edit.md"
   out=$(rungate --brief "$W/brief-edit.md")
   expect "incremental (c): a brief edit re-judges every pair"       has "0 cached, 2 judged, 2 model call(s) (full run: brief changed)" "$out"

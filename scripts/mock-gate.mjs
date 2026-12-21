@@ -59,6 +59,15 @@ const family = (m) => (/claude|opus|sonnet|haiku|fable/i.test(m) ? 'claude' : /g
 if (live && family(model) === family(drawnBy)) die(`gate model ${model} is the same family as the drawer (${drawnBy}); use a different model`);
 const agy = flags.agy || process.env.AGY_BIN || join(homedir(), '.gemini', 'bin', 'agy');
 if (live && !existsSync(agy)) die(`Antigravity CLI not found at ${agy} (set AGY_BIN)`);
+// `agy -p` on a signed-out CLI opens Google sign-in in the browser on every call; `agy models` only exits
+// with "Please sign in", so check it first and stop instead of looping the OAuth page.
+if (live) {
+  const signedOut = await run(agy, ['models'], { timeout: 30000 }).then(
+    () => false,
+    (e) => /please sign in|not signed in|authentication required/i.test(`${e.stderr || ''}${e.stdout || ''}`),
+  );
+  if (signedOut) die('Antigravity CLI is signed out: run `agy` once in a terminal to sign in, or pass --no-model');
+}
 const themes = (flags.themes || 'dark,light').split(',');
 const sizes = (flags.sizes || 'regular,compact').split(',');
 for (const s of sizes) if (!SIZES[s]) die(`unknown size ${s}`);
