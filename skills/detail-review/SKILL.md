@@ -17,7 +17,7 @@ Write down four short lists before inspecting:
 - **Decided** — owner-approved choices (never flag these as findings).
 - **Known** — documented gaps or work already in flight (mention only as known, never as new findings).
 - **Rules with `file:line`** — concrete repo constraints to test against.
-- **Capture limits** — what this run may render. Invoking this skill is not permission to start a server or run Playwright on the app (`rules/workflow.md`). Ask the owner once, in the first message: "May I run headless Playwright against <URL you already have running>?" Without a yes, use the repo's own capture tool if it needs neither, recent renders, or screenshots the owner gives. Never start a dev server yourself.
+- **Capture limits** — what this run may render. The repo's own limits come first and hold for this run; where it forbids local renders or even asking for them, do not ask. Invoking this skill is not permission to start a server or run Playwright on the app (`rules/workflow.md`). For a web surface the repo allows, ask the owner once, in the first message: "May I run headless Playwright against <URL you already have running>?" Without a yes, use what the repo allows: its own capture tool, recent renders labelled with their date and commit, or screenshots the owner gives. Never start a dev server yourself.
 
 ## 2. Who reviews, and how to split
 
@@ -51,7 +51,8 @@ actions and resize.
 | Numbers, terms, versions and promises across sections and illustrations | Reading and search in source and copy. | Same. |
 
 A check that did not run is listed as `not verified` with the reason (no URL, no headless, no native capture), never
-dropped.
+dropped or handed to another skill: `polish-pass` treats faults as out of scope, so a contrast check left to it runs
+nowhere.
 
 - **Walk the flow** against the spec's Behavior lines (or the built flow when there is no spec): entry and first open, the exit after the main action (including the last item), cancel and back, and each touched existing feature. Where the spec is silent, follow the app's existing convention; a small open choice goes to Quick question, a missing state or flow to Needs design.
 - **Cite exact proof:** section + size + measured vs expected (plus crop path) for UI; `file:line` + observed path for code.
