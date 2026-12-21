@@ -219,6 +219,7 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 | Skill                                                                      | Description                                    |
 | -------------------------------------------------------------------------- | ---------------------------------------------- |
 | [`kyant-ui-rules`](skills/kyant-ui-rules/SKILL.md) | Review a UI mock or build against `rules/frontend.md`, rule by rule |
+| [`polish-pass`](skills/polish-pass/SKILL.md) | Find what is not wrong but looks poor on a finished screen or a named component; Before/After proposals at two levels (Tidy, Lifted) with sources and touched decisions; the owner picks before any edit (trial v1) |
 
 ### Sharing with Codex / Cursor
 
