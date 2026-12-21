@@ -217,7 +217,6 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 | Skill                                                                      | Description                                    |
 | -------------------------------------------------------------------------- | ---------------------------------------------- |
 | [`kyant-ui-rules`](skills/kyant-ui-rules/SKILL.md) | Review a UI mock or build against `rules/frontend.md`, rule by rule |
-| [`stitch-extract-design-md`](skills/stitch-extract-design-md/SKILL.md) | `DESIGN.md` from a repo's source or a live URL; run it outside product repos, and take structure, not brand, from reference sites |
 
 ### Sharing with Codex / Cursor
 
@@ -237,7 +236,6 @@ Installed under `~/.agents/skills` and symlinked into Claude Code / Codex. The C
 
 | Skill                                                            | Upstream                                                                                        |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [`stitch-extract-design-md`](skills/stitch-extract-design-md/SKILL.md) | [google-labs-code/stitch-skills](https://github.com/google-labs-code/stitch-skills) |
 | [`diagnosing-bugs`](skills/diagnosing-bugs/SKILL.md)             | [mattpocock/skills](https://github.com/mattpocock/skills)                                       |
 | [`grilling`](skills/grilling/SKILL.md) | [mattpocock/skills](https://github.com/mattpocock/skills) |
 | [`kyant-intent`](skills/kyant-intent/SKILL.md)                   | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, © 2025 Addy Osmani) |
