@@ -21,6 +21,8 @@ reviews it itself under the same limits; the session that built asks for a fresh
 
 Give it the spec with its acceptance criteria and the owner's decisions, the approach agreed in chat or plan mode with its
 verification evidence, the diff range, the product and core paths, and how to run the repo's checks.
+For existing code with no diff or agreed approach, give the code paths and say it is a review of the
+current state.
 Copy into the brief each row below that applies and the matching product bullet: the reviewer
 follows the angles it is given and does not read this skill.
 

@@ -18,11 +18,13 @@ For refinements capture Before using real app settings and extract real tokens a
 
 Each step must pass before the next. Record failures and respect the review limit in frontend.md. Do not present a failed mock as ready.
 
+When the owner asks for a review of a mock that cannot pass step 1 or 2 (a Stitch export, a standalone file without the shell, a machine where the check cannot run), record each step's result and run step 3 as report-only. That mock is never stamped, gated or shown as ready.
+
 1. **Layout.** Run `node ~/.claude/scripts/layout-check.mjs <mock.html>` across compact data cases. Require exit 0. A model verdict or a stamp alone cannot prove this.
 2. **Check.** `bash ~/.claude/scripts/check-mock-shell.sh <mock.html>`. For a redesign (`replaces` set) it also runs
    `mock-inventory.mjs check`, which needs the old screen's inventory, captured once from the running app with the
    repo's Before steps: `node ~/.claude/scripts/mock-inventory.mjs old --url <app> --steps <before-steps.mjs> --out <mockdir>/inventory-old.json`.
-3. **Review** independently (below), then apply kyant-ui-rules on the final render. Require evidence from both before stamping. Blocking findings fixed → back to 1.
+3. **Review** independently (below). The same reviewer then applies kyant-ui-rules on the final render; with no render it reads the source and lists what only a render shows (contrast, overflow) under "cannot be checked here". Require evidence from both before stamping. Blocking findings fixed → back to 1.
 4. **Stamp.** `bash ~/.claude/scripts/mock-stamp.sh <mock.html>` snapshots the reviewed page, `src/` and `shots/` into
    `reviews/<hash>/`. Any later edit makes `--check` fail until the mock is reviewed and stamped again.
 5. **Gate.** `node ~/.claude/scripts/mock-gate.mjs <mock.html> --spec <spec.md>`: Gemini compares the mock per screen ×
