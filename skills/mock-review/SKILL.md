@@ -20,7 +20,7 @@ Each step must pass before the next. Record failures and respect the review limi
 
 When the owner asks for a review of a mock that cannot pass step 1 or 2 (a Stitch export, a standalone file without the shell, a machine where the check cannot run), record each step's result and run step 3 as report-only. That mock is never stamped, gated or shown as ready.
 
-1. **Layout.** Run `node ~/.claude/scripts/layout-check.mjs <mock.html>` across compact data cases. Require exit 0. A model verdict or a stamp alone cannot prove this.
+1. **Layout.** Run `node ~/.claude/scripts/layout-check.mjs <mock.html>` across compact data cases. Require exit 0. A model verdict or a stamp alone cannot prove this. It runs Playwright headless, which `rules/workflow.md` allows for the mock checks, taken from the mock's repo or `PLAYWRIGHT_DIR`; exit 2 means not checked, never passed.
 2. **Check.** `bash ~/.claude/scripts/check-mock-shell.sh <mock.html>`. For a redesign (`replaces` set) it also runs
    `mock-inventory.mjs check`, which needs the old screen's inventory, captured once from the running app with the
    repo's Before steps: `node ~/.claude/scripts/mock-inventory.mjs old --url <app> --steps <before-steps.mjs> --out <mockdir>/inventory-old.json`.

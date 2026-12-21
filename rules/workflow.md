@@ -35,4 +35,4 @@ Follow global shipping policy. Report implementation, automated results, agent r
 
 Resume from the owning spec and current checkout, branch and PR. Update Status before handoff. Close only when acceptance criteria and required approvals are met.
 
-Open requested visual deliverables when authorized and attended (`~/.claude/scripts/open-in-browser.sh` for gated HTML; `open -a Preview` for images/PDFs); else give the path. Never start a server or use Playwright or Computer Use without explicit owner request.
+Open requested visuals when authorized and attended (gated HTML: `~/.claude/scripts/open-in-browser.sh`; images/PDFs: `open -a Preview`); else give the path. Never start a server or use Playwright or Computer Use without explicit owner request (headless mock-check scripts excepted).
