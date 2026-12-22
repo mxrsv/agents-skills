@@ -1,0 +1,147 @@
+#!/usr/bin/python3
+"""Tests for load-gate.cjs and load-guard.py with fake test runs; real runs are neither seen nor touched. ~30 s."""
+import json, os, shutil, signal, subprocess, tempfile, time, unittest
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FAKE = """const mb=+process.env.MB||0,b=[];for(let i=0;i<mb;i+=50)b.push(require("crypto").randomBytes(5e7));
+console.log("BEGIN",Date.now());setTimeout(()=>{console.log("END",Date.now(),b.length)},(+process.env.SECS||1)*1000);"""
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.dir = os.path.realpath(tempfile.mkdtemp(prefix="load-guard-test."))
+        self.bin = self.dir + "/node_modules/.bin"
+        os.makedirs(self.bin)
+        for name in ("vitest", "other"):
+            with open(self.bin + "/" + name, "w") as f:
+                f.write(FAKE)
+        self.env = dict(os.environ, NODE_OPTIONS="--require " + HERE + "/load-gate.cjs", LOAD_GUARD_HOME=self.dir + "/state",
+                        LOAD_GUARD_LOG=self.dir + "/log", LOAD_GUARD_ONLY=self.dir, LOAD_GUARD_AVAILABLE_MB="16000", LOAD_GUARD_INTERVAL="0.5")
+        self.env.pop("LOAD_GATE_HELD", None)
+        self.procs = []
+
+    def tearDown(self):
+        for p in self.procs:
+            if p.poll() is None:
+                p.kill()
+            p.communicate()
+        shutil.rmtree(self.dir)
+
+    def start(self, *args, tool="vitest", cmd=None, **env):
+        p = subprocess.Popen(cmd or ["node", self.bin + "/" + tool, *args], cwd=self.dir, env=dict(self.env, **env),
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        self.procs.append(p)
+        return p
+
+    def finish(self, p):
+        o, e = p.communicate(timeout=60)
+        t = {l.split()[0]: int(l.split()[1]) for l in o.splitlines() if l[:3] in ("BEG", "END")}
+        return p.returncode, t.get("BEGIN"), t.get("END"), e
+
+    def state(self):
+        with open(self.dir + "/state/state.json") as f:
+            return json.load(f)
+
+    def log(self):
+        return open(self.dir + "/log").read() if os.path.exists(self.dir + "/log") else ""
+
+    def test_runs_that_fit_start_together(self):
+        r = [self.finish(p) for p in [self.start("run", str(i), SECS="4") for i in range(4)]]
+        self.assertEqual([x[0] for x in r], [0] * 4)
+        self.assertLess(max(x[1] for x in r), min(x[2] for x in r))
+        self.assertEqual(self.log(), "")
+
+    def test_heavy_runs_go_one_after_another(self):
+        script = self.dir + "/hidden.sh"
+        with open(script, "w") as f:
+            f.write("node %s/vitest run --config vitest.browser.config.ts c\n" % self.bin)
+        ps = [self.start("run", "--config", "vitest.browser.config.ts", x) for x in "ab"] + [self.start(cmd=["bash", script])]
+        r = sorted((self.finish(p) for p in ps), key=lambda x: x[1])
+        self.assertEqual([x[0] for x in r], [0] * 3)
+        for one, two in zip(r, r[1:]):
+            self.assertLessEqual(one[2], two[1])
+
+    def test_small_run_passes_a_waiting_heavy_one(self):
+        a = self.start("run", "browser", "a", SECS="8")
+        time.sleep(1.5)
+        b = self.start("run", "browser", "b")
+        time.sleep(1.5)
+        c = self.start("run", "small")
+        ra, rb, rc = self.finish(a), self.finish(b), self.finish(c)
+        self.assertLess(rc[1], ra[2])
+        self.assertGreaterEqual(rb[1], ra[2])
+
+    def test_low_memory_makes_a_small_run_wait_but_never_the_only_one(self):
+        a = self.start("run", "a", SECS="4", LOAD_GUARD_AVAILABLE_MB="500")
+        time.sleep(1.5)
+        b = self.start("run", "b", LOAD_GUARD_AVAILABLE_MB="500")
+        ra, rb = self.finish(a), self.finish(b)
+        self.assertEqual((ra[0], rb[0]), (0, 0))
+        self.assertGreaterEqual(rb[1], ra[2])
+
+    def test_refusal_says_it_is_not_a_failure(self):
+        a = self.start("run", "browser", "a", SECS="7")
+        time.sleep(1.5)
+        b = self.finish(self.start("run", "browser", "b", LOAD_GATE_WAIT="2"))
+        self.assertEqual((b[0], b[1]), (75, None))
+        self.assertIn("× LOAD GATE", b[3])
+        self.assertIn("not a test failure", b[3])
+        self.assertEqual(self.finish(a)[0], 0)
+        self.assertEqual(self.state()["waiting"], {})
+
+    def test_stopped_while_waiting_leaves_nothing_behind(self):
+        a = self.start("run", "browser", "a", SECS="6")
+        time.sleep(1.5)
+        b = self.start("run", "browser", "b")
+        time.sleep(1.5)
+        b.send_signal(signal.SIGTERM)
+        self.assertEqual(self.finish(b)[0], -signal.SIGTERM)
+        time.sleep(1.5)
+        left = subprocess.run(["pgrep", "-f", "load-guard.py admit %d " % b.pid], stdout=subprocess.PIPE).stdout
+        self.assertEqual(left, b"")
+        self.finish(a)
+
+    def test_learns_the_real_size_and_stops_queueing(self):
+        w = self.start(cmd=["/usr/bin/python3", HERE + "/load-guard.py", "watch"])
+        self.finish(self.start("run", "browser", "a", SECS="3", MB="400"))
+        time.sleep(1.5)
+        (size,), = self.state()["sizes"].values()
+        self.assertTrue(381 <= size <= 700, size)  # 400 million bytes are 381 MB
+        r = [self.finish(p) for p in [self.start("run", "browser", "a", SECS="5", MB="400") for _ in range(2)]]
+        self.assertLess(max(x[1] for x in r), min(x[2] for x in r))
+        time.sleep(1.5)
+        before = self.state()["sizes"]
+        self.finish(self.start("run", "browser", "a", SECS="0"))
+        time.sleep(1.5)
+        self.assertEqual(self.state()["sizes"], before)  # a run that breaks early does not lower the size
+        self.assertIsNone(w.poll())
+
+    def test_watch_stops_the_newest_running_never_a_waiting_one(self):
+        self.start(cmd=["/usr/bin/python3", HERE + "/load-guard.py", "watch"], LOAD_GUARD_STOP_MB="900")
+        a = self.start("run", "a", SECS="14", MB="600")
+        time.sleep(2)
+        b = self.start("run", "b", SECS="14", MB="600")
+        c = self.start("run", "browser", "c", LOAD_GUARD_AVAILABLE_MB="500")
+        self.assertNotEqual(self.finish(b)[0], 0)
+        self.assertEqual((self.finish(a)[0], self.finish(c)[0]), (0, 0))
+        self.assertEqual(self.log().count("STOPPED"), 1)
+
+    def test_other_node_commands_and_a_broken_guard_pass_straight_through(self):
+        self.assertEqual(self.finish(self.start("run", tool="other"))[0], 0)
+        self.assertFalse(os.path.exists(self.dir + "/state"))
+        with open(self.dir + "/blocked", "w"):
+            pass
+        code, begun, _, _ = self.finish(self.start("run", LOAD_GUARD_HOME=self.dir + "/blocked/x"))
+        self.assertEqual(code, 0)
+        self.assertIsNotNone(begun)
+
+
+if __name__ == "__main__":
+    # Each test waits on sleeping processes, so all run at once, each in its own folder.
+    suites = [unittest.TestSuite([t]) for t in unittest.defaultTestLoader.loadTestsFromTestCase(Case)]
+    with ThreadPoolExecutor(len(suites)) as pool:
+        results = list(pool.map(lambda s: unittest.TextTestRunner(verbosity=2).run(s), suites))
+    bad = sum(not r.wasSuccessful() for r in results)
+    print("%d/%d passed" % (len(results) - bad, len(results)))
+    raise SystemExit(bool(bad))
