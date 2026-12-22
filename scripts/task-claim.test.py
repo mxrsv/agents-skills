@@ -8,7 +8,7 @@ tc = importlib.util.module_from_spec(importlib.util.spec_from_loader("task_claim
 LOADER.exec_module(tc)
 REAL_LOAD_PROJECTS = tc.load_projects
 REAL_FACTS = tc.pr_facts
-STATES = [{"id": t, "name": n, "type": t} for t, n in (("backlog", "Backlog"), ("started", "Doing"), ("completed", "Done"))] + [{"id": "verify", "name": "Verify", "type": "started"}]
+STATES = [{"id": t, "name": n, "type": t} for t, n in (("backlog", "Backlog"), ("started", "Doing"), ("completed", "Done"))] + [{"id": "watching", "name": "Watching", "type": "started"}, {"id": "verify", "name": "Verify", "type": "started"}]
 PR = "https://github.com/o/r/pull/%d"
 EVIDENCE = ["--did", "sửa tên bị lặp", "--ran", "scripts/test.sh", "--result", "290 test pass", "--left", "không có"]
 
@@ -782,6 +782,79 @@ class Verify(Case):
         self.assertEqual(self.verify(), 1, self.out)
         self.assertIn("Verify", self.out)
         self.assertEqual((self.state, len(self.comments)), ("started", 1))
+
+
+class Watch(Case):
+    """Running already, and only time can tell whether it worked."""
+    UNTIL = (datetime.date.today() + datetime.timedelta(days=7)).isoformat()
+    PASS = "một tuần không phải tắt test bằng tay"
+
+    def watch(self, *more, thread="live", until=UNTIL):
+        return self.run_cli("watch", "MXR-1", "--thread", thread, "--until", until, "--no-pr", "commit thẳng main", *EVIDENCE, *(more or ("--pass-when", self.PASS)))
+
+    def watching(self, thread="live"):
+        self.claim(thread, "--no-pr", "việc trên máy này")
+        self.assertEqual(self.watch(thread=thread), 0, self.out)
+        self.assertEqual(self.state, "watching")
+
+    def overdue(self):
+        self.comments[-1]["body"] = self.comments[-1]["body"].replace(self.UNTIL, "2026-01-02")
+
+    def test_tells_the_owner_until_when(self):
+        self.watching()
+        for text in ("REPORT", "MXR-1", self.UNTIL, self.PASS, "Đóng thread:"):
+            self.assertIn(text, self.out)
+
+    def test_needs_a_future_date_and_a_pass_condition(self):
+        self.claim("live", "--no-pr", "việc trên máy này")
+        for until in ("2026-01-02", "tuần sau", "2027-13-40", datetime.date.today().isoformat()):
+            self.assertEqual(self.watch(until=until), 2, until)
+        self.assertEqual(self.run_cli("watch", "MXR-1", "--thread", "live", "--no-pr", "commit thẳng main", *EVIDENCE, "--pass-when", self.PASS), 2)
+        self.assertEqual(self.watch("--pass-when", "ok"), tc.REFUSED, self.out)
+        self.assertEqual((self.state, len(self.comments)), ("started", 1))
+
+    def test_quiet_until_the_date_then_flagged(self):
+        self.watching("dead")
+        self.check(0, "✅ KHỚP", "theo dõi tới %s" % self.UNTIL, self.PASS)
+        self.overdue()
+        self.check(tc.MISMATCH, "quá hạn theo dõi")
+
+    def test_done_needs_the_date_and_a_fresh_result(self):
+        self.watching()
+        done = ("done", "MXR-1", "--thread", "live")
+        self.assertEqual(self.run_cli(*done, "--result", "0 lần phải tắt tay"), tc.REFUSED, self.out)
+        self.assertIn(self.UNTIL, self.out)
+        self.overdue()
+        self.assertEqual(self.run_cli(*done), tc.REFUSED, "closed on what was known before the watching")
+        self.assertIn("--result", self.out)
+        self.assertEqual(self.state, "watching")
+        self.assertEqual(self.run_cli(*done, "--result", "0 lần phải tắt tay"), 0, self.out)
+        self.assertEqual(self.state, "completed")
+        self.check(0, "0 lần phải tắt tay")
+
+    def test_owner_may_end_it_early(self):
+        self.watching()
+        self.assertEqual(self.run_cli("done", "MXR-1", "--thread", "live", "--result", "ổn rồi, không lỗi", "--owner-said", "thôi đóng đi"), 0, self.out)
+        self.assertEqual(self.state, "completed")
+
+    def test_failed_watch_goes_back_to_doing(self):
+        self.watching()
+        self.claim("live")
+        self.assertEqual(self.state, "started")
+
+    def test_owner_may_move_a_task_of_another_thread_which_keeps_it(self):
+        self.claim("live", "--no-pr", "việc trên máy này")
+        self.assertEqual(self.watch(thread="dead"), tc.HELD, self.out)
+        self.assertEqual(self.state, "started")
+        self.assertEqual(self.watch("--pass-when", self.PASS, "--owner-approved", "chuyển sang Watching", thread="dead"), 0, self.out)
+        self.assertEqual(self.state, "watching")
+        self.assertIn("Owner cho phép: chuyển sang Watching", self.comments[-1]["body"])
+        self.claim("live")
+
+    def test_dragged_to_watching_by_hand(self):
+        self.claim("live", "--no-pr", "việc trên máy này")
+        self.state = "watching"
+        self.check(tc.MISMATCH, "không ghi theo dõi tới ngày nào")
 
 
 class PullRequestLines(Case):

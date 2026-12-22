@@ -25,6 +25,10 @@ want "verify" 0 "$C" verify "$KEY" --thread late --did "live test" --ran "task-c
 want "waiting is not a mismatch" 0 "$C" check "$KEY"
 want "done without the owner" 12 "$C" done "$KEY" --thread late; state Verify
 want "owner finds a fault" 0 "$C" claim "$KEY" --agent X --no-pr "live test" --thread late; state Doing
+want "watch" 0 "$C" watch "$KEY" --thread late --did "live test" --ran "task-claim.test.sh" --result "tới bước này đều đúng" --left "không có" --no-pr "live test" --until "$(date -v+7d +%F)" --pass-when "một tuần không lỗi"; state Watching
+want "watching is not a mismatch" 0 "$C" check "$KEY"
+want "done before the day" 12 "$C" done "$KEY" --thread late --result "chưa thấy lỗi nào"; state Watching
+want "watching failed" 0 "$C" claim "$KEY" --agent X --no-pr "live test" --thread late; state Doing
 want "verify again" 0 "$C" verify "$KEY" --thread late --did "live test" --ran "task-claim.test.sh" --result "tới bước này đều đúng" --left "không có" --no-pr "live test" --try "mở app, thấy nút là pass"
 want "owner says ok" 0 "$C" done "$KEY" --thread late --owner-said "ok"
 grep -qF "✅ $KEY Done: live test" "$T/out" && grep -qF "Chưa kiểm: không có" "$T/out" && echo "ok   report for the owner" || { echo "FAIL no report: $(cat "$T/out")"; fail=1; }; state Done

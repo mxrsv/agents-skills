@@ -11,6 +11,8 @@
   task-claim release MXR-51 --note "<where it stopped>"     stopped early: back to Backlog
   task-claim done    MXR-51 --did "..." --ran "..." --result "..." --left "..." (--pr <url>... | --no-pr "<why>")
   task-claim verify  MXR-51 <the same evidence as done> --try "<what the owner opens or presses, and what counts as a pass>"
+  task-claim watch   MXR-51 <the same evidence as done> --until YYYY-MM-DD --pass-when "<what must have happened by then>"
+  task-claim done    MXR-51 --result "<what the watching showed>"   closes a watched task from that day on; earlier only with --owner-said
   task-claim done    MXR-51 --owner-said "<owner's ok>"     closes a task that waits in Verify, on the evidence recorded there
   task-claim check   [MXR-51 ...]                           read-only: compare Linear with threads, PRs and CI
 
@@ -22,6 +24,9 @@ how to code it. The spec holds requirements, Linear holds progress: on conflict 
 
 verify is for merged work the owner can see or try: it moves to Verify and stays yours. Their ok: done. A fault: claim it
 again, which moves it back to Doing. Work with nothing to see or try goes straight to done.
+watch is for work already running whose effect only time can show: Watching until that day, also set as the due date. Passed:
+done with what was seen. Failed: claim it again. `check` flags a day that has come. With --owner-approved, verify and watch
+also move a task another thread holds; that thread keeps it.
 
 Linear is a coordination record, not proof of execution. `check` never writes, releases or takes over; a source it
 cannot read is reported as UNKNOWN, never as fine or as stopped. Without an issue it also lists pull requests that name
@@ -32,7 +37,7 @@ lets a task close with an unmerged pull request or CI that is not green. claim a
 The holder is the thread id: --thread, else $T3CODE_THREAD_ID, else $CLAUDE_CODE_SESSION_ID, else $CODEX_THREAD_ID.
 
 Exit: 0 yours / closed / board matches · 10 held by another thread · 11 not claimable (closed, or no record)
-      12 done or verify refused: evidence missing or contradicted · 13 not added yet, or added beside a possible twin
+      12 done, verify or watch refused: evidence missing or contradicted · 13 not added yet, or added beside a possible twin
       14 this repo has no Linear project: no issue needed · 20 check found a mismatch · 21 check could not tell · 1 error.
 For claim, anything but 0 means: do not start the task.
 
@@ -57,7 +62,8 @@ PROJECTS_FILE = os.path.expanduser("~/.claude/linear-projects.json")
 RULE_SINCE = "2026-12-22T07:00:00Z"  # older pull requests predate the rule that every task is registered
 T3_DATA = os.path.expanduser("~/.t3/userdata")
 READ_ONLY = False
-VERIFY = "Verify"
+VERIFY, WATCHING = "Verify", "Watching"
+WAITING = {VERIFY: "Bấm thử", WATCHING: "Theo dõi tới"}  # column: the line its note must have
 
 
 class Failure(Exception):
@@ -177,19 +183,10 @@ def add_comment(issue, n, kind, text):
         raise
 
 
-def verify_state(issue):
-    """The team's Verify column, by name only: falling back to another column would hide that the task waits for the owner."""
-    found = next((s for s in issue["team"]["states"]["nodes"] if s["name"] == VERIFY), None)
-    if not found:
-        raise Failure("the team has no %s state; nothing was changed" % VERIFY)
-    return found
-
-
 def waiting_note(issue):
-    """What verify recorded for the owner in this round, or None when the task does not wait in Verify."""
-    if issue["state"]["name"] != VERIFY:
-        return None
-    notes = [unescape(c["body"]) for c in issue["notes"] if field(unescape(c["body"]), "Bấm thử")]
+    """What verify or watch recorded in this round, or None when the task does not wait in that column."""
+    label = WAITING.get(issue["state"]["name"])
+    notes = [unescape(c["body"]) for c in issue["notes"] if label and field(unescape(c["body"]), label)]
     return notes[-1] if notes else None
 
 
@@ -355,6 +352,10 @@ def now():
     return datetime.datetime.now().strftime("%H:%M ngày %d/%m/%Y")
 
 
+def today():
+    return datetime.date.today().isoformat()
+
+
 def do_claim(a):
     issue, n, claim = load(a.issue)
     label = "%s (%s)" % (issue["identifier"], issue["title"])
@@ -383,7 +384,7 @@ def do_claim(a):
         print("HELD: %s is held by another thread. Do not start; ask the owner.\n%s\n" % (label, claim))
         print(report(audit(issue, claim)))
         return HELD
-    if issue["state"]["type"] != "started" or issue["state"]["name"] == VERIFY:
+    if issue["state"]["type"] != "started" or issue["state"]["name"] in WAITING:
         move(issue, "started", "Doing")
     print("YOURS: %s, round %d. Start work." % (label, n))
     if issue["last_end"]:
@@ -392,29 +393,49 @@ def do_claim(a):
         print("Issue:\n%s" % issue["description"])
     for _, text in gaps(issue):
         print(text)
-    print("Before your final reply: test the \"Xong khi\" yourself, then run verify when the owner can see or try the result, "
+    print("Before your final reply: test the \"Xong khi\" yourself, then run verify when the owner can see or try the result, watch when only time can tell, "
           "done when there is nothing to see, or release --note if it is not finished.")
     return 0
 
 
-def do_verify(a):
+def do_wait(a):
+    """verify and watch: the work is in place and the claim stays, but the answer is still to come."""
+    name = VERIFY if a.command == "verify" else WATCHING
     issue, _, claim = load(a.issue)
-    if not claim or holder(claim) != a.thread:
+    if not claim or holder(claim) != a.thread and not a.owner_approved:
         print("HELD: this thread does not hold %s." % issue["identifier"] if claim else "NOTHING TO DO: %s has no open claim." % issue["identifier"])
         return HELD if claim else NOT_CLAIMABLE
-    target = verify_state(issue)
+    # By name only: falling back to another column would hide that the task waits.
+    target = next((s for s in issue["team"]["states"]["nodes"] if s["name"] == name), None)
+    if not target:
+        raise Failure("the team has no %s state; nothing was changed" % name)
     problems, lines = evidence(a, issue, claim)
-    if says_nothing(a.try_it):
+    if name == VERIFY and says_nothing(a.try_it):
         problems.append("--try is missing: what the owner opens or presses, and what counts as a pass")
+    if name == WATCHING and says_nothing(a.pass_when):
+        problems.append("--pass-when is missing: what must have happened by %s to call it done" % a.until)
     if problems:
         print("REFUSED: %s stays in %s.\n- %s" % (issue["identifier"], issue["state"]["name"], "\n- ".join(problems)))
         return REFUSED
-    text = "👀 **Chờ bro thử** từ %s\n\nBấm thử: %s\n\n%s\n\nMã thread: `%s`" % (now(), a.try_it, "\n\n".join(lines), a.thread)
+    key, did, left = issue["identifier"], one_line(a.did), one_line(a.left)
+    if name == VERIFY:
+        head, wait = "👀 **Chờ bro thử** từ %s" % now(), "Bấm thử: %s" % a.try_it
+        told = "👀 %s đã merge, chờ bro thử: %s\n%s\nChưa kiểm: %s\nĐóng thread: chưa, bro nhắn \"ok\" hoặc chỗ chưa ổn ở đây" % (key, did, wait, left)
+    else:
+        head, wait = "⏳ **Đang theo dõi** từ %s" % now(), "Theo dõi tới: %s\n\nĐạt khi: %s" % (a.until, a.pass_when)
+        told = ("⏳ %s đã chạy, đang theo dõi: %s\nXem lại ngày: %s\nĐạt khi: %s\nChưa kiểm: %s\n"
+                "Đóng thread: <được | chưa, còn việc gì>, tới ngày thì bro nhắn \"kiểm bảng\"" % (key, did, a.until, a.pass_when, left))
+    text = "%s\n\n%s\n\n%s" % (head, wait, "\n\n".join(lines))
+    if a.owner_approved:
+        text += "\n\nOwner cho phép: %s" % a.owner_approved
+    text += "\n\nMã thread: `%s`" % a.thread
     gql("mutation($i:CommentCreateInput!){commentCreate(input:$i){success}}", {"i": {"issueId": issue["id"], "body": text}})
-    move(issue, target["type"], VERIFY)
-    print("VERIFY: %s\nREPORT: the owner reads only the chat. Put these lines in your reply:\n"
-          "👀 %s đã merge, chờ bro thử: %s\nBấm thử: %s\nChưa kiểm: %s\nĐóng thread: chưa, bro nhắn \"ok\" hoặc chỗ chưa ổn ở đây"
-          % (issue["identifier"], issue["identifier"], one_line(a.did), a.try_it, one_line(a.left)))
+    if name == WATCHING:
+        gql("mutation($id:String!,$s:String!,$d:TimelessDate){issueUpdate(id:$id,input:{stateId:$s,dueDate:$d}){success}}",
+            {"id": issue["id"], "s": target["id"], "d": a.until})
+    else:
+        move(issue, target["type"], name)
+    print("%s: %s\nREPORT: the owner reads only the chat. Put these lines in your reply:\n%s" % (name.upper(), key, told))
     return 0
 
 
@@ -438,12 +459,18 @@ def do_finish(a):
     if a.command == "done":
         note = waiting_note(issue)
         if note:
-            if not a.owner_said and not a.owner_approved:
+            watched = field(note, WAITING[WATCHING]) if issue["state"]["name"] == WATCHING else None
+            words = a.owner_said or a.owner_approved
+            if watched and not words and today() < watched:
+                print("REFUSED: %s is watched until %s. Wait, or give the owner's words with --owner-said." % (issue["identifier"], watched))
+                return REFUSED
+            if not watched and not words:
                 print("REFUSED: %s waits for the owner in %s. Give their words with --owner-said, or claim it again to fix a fault." % (issue["identifier"], VERIFY))
                 return REFUSED
-            a.owner_said = a.owner_said or a.owner_approved
+            a.owner_said = words
             for name, label in (("did", "Đã làm"), ("ran", "Đã chạy"), ("result", "Kết quả"), ("left", "Chưa kiểm")):
-                setattr(a, name, getattr(a, name) or field(note, label))
+                if not (watched and name == "result"):  # what the watching showed is new, never the note's
+                    setattr(a, name, getattr(a, name) or field(note, label))
             if not a.pr and not a.no_pr:
                 a.pr, a.no_pr = pr_links(note), field(note, "Không cần PR")
         problems, lines = evidence(a, issue, claim)
@@ -797,9 +824,15 @@ def audit(issue, claim):
         elif state["type"] != "started":
             bad.append("đang bị giữ nhưng Linear ghi %s" % state["name"])
         if note:  # a thread that waits for the owner is expected to be quiet
-            info.append("chờ bro thử: %s" % field(note, "Bấm thử"))
-        elif state["name"] == VERIFY:
-            bad.append("Linear ghi %s nhưng không ghi cần thử gì" % VERIFY)
+            until = field(note, WAITING[WATCHING])
+            if state["name"] == VERIFY:
+                info.append("chờ bro thử: %s" % field(note, WAITING[VERIFY]))
+            else:
+                info.append("theo dõi tới %s, đạt khi: %s" % (until, field(note, "Đạt khi")))
+                if until <= today():
+                    bad.append("quá hạn theo dõi (%s), cần xem lại rồi đóng hoặc làm tiếp" % until)
+        elif state["name"] in WAITING:
+            bad.append("Linear ghi %s nhưng không ghi %s" % (state["name"], "cần thử gì" if state["name"] == VERIFY else "theo dõi tới ngày nào"))
         elif activity == "STOPPED":
             bad.append("thread giữ việc đã dừng, việc vẫn chưa đóng hay trả")
         elif activity == "UNKNOWN":
@@ -963,12 +996,14 @@ def do_status(a):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["add", "update", "claim", "pr", "status", "release", "verify", "done", "check"])
+    p.add_argument("command", choices=["add", "update", "claim", "pr", "status", "release", "verify", "watch", "done", "check"])
     p.add_argument("issues", nargs="*", metavar="issue")
     for flag in ("--agent", "--title", "--repo", "--no-pr", "--note", "--did", "--ran", "--result", "--left",
                  "--why", "--done-when", "--owner-said", "--spec", "--no-spec", "--skip", "--waits"):
         p.add_argument(flag)
     p.add_argument("--try", dest="try_it")
+    p.add_argument("--until", metavar="YYYY-MM-DD")
+    p.add_argument("--pass-when")
     p.add_argument("--pr", action="append", metavar="URL")
     p.add_argument("--later", action="store_true")
     p.add_argument("--seen", type=int, metavar="N")
@@ -976,7 +1011,7 @@ def main(argv=None):
     p.add_argument("--thread", default=os.environ.get("T3CODE_THREAD_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID"))
     a = p.parse_args(argv)
     # Comments are read back line by line, so no value may bring a line, or a second link, of its own.
-    for name in ("agent", "title", "no_pr", "note", "did", "ran", "result", "left", "owner_approved", "owner_said", "try_it", "spec", "no_spec"):
+    for name in ("agent", "title", "no_pr", "note", "did", "ran", "result", "left", "owner_approved", "owner_said", "try_it", "pass_when", "spec", "no_spec"):
         setattr(a, name, one_line(getattr(a, name)))
     a.pr = [re.match(PR_URL, u).group(0) if parse_pr(u) else one_line(u) for u in a.pr or []]
     if a.command == "pr":
@@ -1011,6 +1046,13 @@ def main(argv=None):
             p.error('claim needs --repo owner/name, or --no-pr "<why>" when the task needs no pull request')
         if a.repo and not re.match(r"[\w.-]+/[\w.-]+\Z", a.repo):
             p.error("--repo is owner/name")
+    if a.command == "watch":
+        try:
+            a.until = datetime.datetime.strptime(a.until or "", "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            p.error("watch needs --until YYYY-MM-DD, the day to look again")
+        if a.until <= today():
+            p.error("--until must be a day still to come")
     if a.command == "release" and says_nothing(a.note):
         p.error("release needs --note with where the work stopped")
     if a.command not in ("add", "status", "check") and not a.thread:
@@ -1020,7 +1062,7 @@ def main(argv=None):
     if a.command == "claim" and not a.agent:
         p.error("claim needs --agent")
     try:
-        return {"add": do_add, "update": do_update, "claim": do_claim, "status": do_status, "pr": do_pr, "verify": do_verify, "check": do_check}.get(a.command, do_finish)(a)
+        return {"add": do_add, "update": do_update, "claim": do_claim, "status": do_status, "pr": do_pr, "verify": do_wait, "watch": do_wait, "check": do_check}.get(a.command, do_finish)(a)
     except Failure as e:
         print("ERROR: %s. State UNKNOWN: do not start, and do not assume the board changed." % e)
         return 1
