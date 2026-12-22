@@ -37,7 +37,7 @@ Draft from two directions:
 | Current product | last release tag vs default branch, spec Status, switches | regressions, half-built work on the default branch, user-visible changes |
 | User journey | PRODUCT.md (Users, Purpose) + the Objective; walk each journey step through code paths | steps the user cannot complete that nobody raised |
 
-Sort into **Blocker** (no release without it) · **Target** (deferrable with a stated reason) · **Deferred**.
+Sort into **Blocker** (no release without it) · **Target** (deferrable with a stated reason) · **Deferred**. An issue still in Verify whose code ships in this release is a Blocker: the owner has not tried it yet.
 
 - Report every regression and every half-built item. No cap.
 - New-need gaps: at most 3, ranked by how much they block the Objective. Each cites where in the journey the user gets stuck (code path or screen). No evidence → rung 7. Name the gap and why; don't design the fix. An approved gap goes through kyant-intent and grilling.

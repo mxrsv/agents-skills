@@ -8,7 +8,7 @@ tc = importlib.util.module_from_spec(importlib.util.spec_from_loader("task_claim
 LOADER.exec_module(tc)
 REAL_LOAD_PROJECTS = tc.load_projects
 REAL_FACTS = tc.pr_facts
-STATES = [{"id": t, "name": n, "type": t} for t, n in (("backlog", "Backlog"), ("started", "Doing"), ("completed", "Done"))]
+STATES = [{"id": t, "name": n, "type": t} for t, n in (("backlog", "Backlog"), ("started", "Doing"), ("completed", "Done"))] + [{"id": "verify", "name": "Verify", "type": "started"}]
 PR = "https://github.com/o/r/pull/%d"
 EVIDENCE = ["--did", "sửa tên bị lặp", "--ran", "scripts/test.sh", "--result", "290 test pass", "--left", "không có"]
 
@@ -81,11 +81,11 @@ class Case(unittest.TestCase):
             raise tc.Failure("Linear unreachable: test")
         page = {"hasNextPage": False, "endCursor": None}
         if "stateHistory" in query:
-            return {"issue": {"stateHistory": {"nodes": [{"startedAt": self.moved_at, "endedAt": None, "state": {"name": self.seen_state or next(s["name"] for s in STATES if s["type"] == self.state)}}]}}}
+            return {"issue": {"stateHistory": {"nodes": [{"startedAt": self.moved_at, "endedAt": None, "state": {"name": self.seen_state or next(s["name"] for s in STATES if s["id"] == self.state)}}]}}}
         if "contains:$text" in query:
             return {"comments": {"nodes": [{"body": b, "issue": {"identifier": k}} for k, b in self.elsewhere if variables["text"] in b], "pageInfo": page}}
         return {"issue": {"id": "uuid-1", "identifier": "MXR-1", "title": "Việc", "trashed": None, "team": {"states": {"nodes": STATES}},
-                          "state": next(s for s in STATES if s["type"] == self.state),
+                          "state": next(s for s in STATES if s["id"] == self.state),
                           "comments": {"nodes": list(self.comments), "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
 
     def gh(self, *args):
@@ -699,6 +699,89 @@ class Finish(Case):
             self.second_round(state, "FAIL")
             self.check(0)
             self.assertEqual(self.done("--no-pr", "chỉ sửa cấu hình"), 0, self.out)
+
+
+class Verify(Case):
+    """Merged, and only the owner's eye is missing."""
+    TRY = ("--try", "Bấm CPU rồi bấm ra ngoài: tile hết sáng là pass")
+
+    def verify(self, *more, thread="live"):
+        return self.run_cli("verify", "MXR-1", "--thread", thread, *(more or ("--pr", PR % 1, *EVIDENCE, *self.TRY)))
+
+    def waiting(self, thread="live"):
+        self.claim(thread)
+        self.prs[PR % 1] = ("MERGED", "PASS")
+        self.assertEqual(self.verify(thread=thread), 0, self.out)
+        self.assertEqual(self.state, "verify")
+
+    def test_tells_the_owner_what_to_try(self):
+        self.waiting()
+        for text in ("REPORT", "MXR-1", "sửa tên bị lặp", self.TRY[1], "Chưa kiểm: không có", "Đóng thread: chưa"):
+            self.assertIn(text, self.out)
+
+    def test_needs_merged_code_and_something_to_try(self):
+        self.claim("live")
+        self.prs[PR % 1] = ("OPEN", "PASS")
+        self.assertEqual(self.verify(), tc.REFUSED, self.out)
+        self.prs[PR % 1] = ("MERGED", "PASS")
+        self.assertEqual(self.verify("--pr", PR % 1, *EVIDENCE), tc.REFUSED, self.out)
+        self.assertIn("--try", self.out)
+        self.assertEqual((self.state, len(self.comments)), ("started", 1))
+
+    def test_owner_says_ok(self):
+        self.waiting()
+        self.assertEqual(self.run_cli("done", "MXR-1", "--thread", "live"), tc.REFUSED, self.out)
+        self.assertIn("--owner-said", self.out)
+        self.assertEqual(self.state, "verify")
+        self.assertEqual(self.run_cli("done", "MXR-1", "--thread", "live", "--owner-said", "ok"), 0, self.out)
+        self.assertEqual(self.state, "completed")
+        self.assertIn("Bro duyệt: “ok”", self.comments[-1]["body"])
+        self.assertIn("Bro duyệt: “ok”", self.out)
+        self.check(0, "290 test pass", "MERGED, CI PASS")
+
+    def test_owner_finds_a_fault(self):
+        self.waiting()
+        self.claim("live")
+        self.assertEqual(self.state, "started")
+        self.assertEqual(self.run_cli("done", "MXR-1", "--thread", "live", "--owner-said", "ok"), tc.REFUSED, "old evidence closed reopened work")
+        self.assertEqual(self.verify(), 0, self.out)
+        self.assertEqual(self.state, "verify")
+
+    def test_waiting_is_not_a_mismatch_even_when_the_thread_stopped(self):
+        self.waiting("dead")
+        self.check(0, "✅ KHỚP", "chờ bro thử", self.TRY[1])
+
+    def test_dragged_to_verify_by_hand(self):
+        self.claim("live", "--no-pr", "việc trên máy này")
+        self.state = "verify"
+        self.check(tc.MISMATCH, "không ghi cần thử gì")
+
+    def test_another_thread_cannot_move_it(self):
+        self.waiting()
+        self.assertEqual(self.verify(thread="dead"), tc.HELD, self.out)
+        self.assertEqual(self.run_cli("claim", "MXR-1", "--agent", "B", "--thread", "dead", "--repo", "o/r"), tc.HELD)
+        self.assertEqual(self.state, "verify")
+        self.assertEqual(self.run_cli("done", "MXR-1", "--thread", "dead", "--owner-approved", "ok đóng đi"), 0, self.out)
+        self.assertEqual(self.state, "completed")
+
+    def test_failed_move_is_not_reported_as_waiting(self):
+        self.claim("live")
+        self.prs[PR % 1] = ("MERGED", "PASS")
+        self.fail_on = "issueUpdate"
+        self.assertEqual(self.verify(), 1, self.out)
+        self.assertNotIn("REPORT", self.out)
+        self.fail_on = None
+        self.assertEqual(self.verify(), 0, self.out)
+        self.assertEqual(self.state, "verify")
+
+    def test_team_without_the_column(self):
+        self.claim("live")
+        self.prs[PR % 1] = ("MERGED", "PASS")
+        column = STATES.pop()
+        self.addCleanup(STATES.append, column)
+        self.assertEqual(self.verify(), 1, self.out)
+        self.assertIn("Verify", self.out)
+        self.assertEqual((self.state, len(self.comments)), ("started", 1))
 
 
 class PullRequestLines(Case):

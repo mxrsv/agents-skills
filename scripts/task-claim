@@ -10,6 +10,8 @@
   task-claim status  MXR-51
   task-claim release MXR-51 --note "<where it stopped>"     stopped early: back to Backlog
   task-claim done    MXR-51 --did "..." --ran "..." --result "..." --left "..." (--pr <url>... | --no-pr "<why>")
+  task-claim verify  MXR-51 <the same evidence as done> --try "<what the owner opens or presses, and what counts as a pass>"
+  task-claim done    MXR-51 --owner-said "<owner's ok>"     closes a task that waits in Verify, on the evidence recorded there
   task-claim check   [MXR-51 ...]                           read-only: compare Linear with threads, PRs and CI
 
 add creates nothing until you read the project's issues: without --seen it lists them and prints the --seen to use; a
@@ -17,6 +19,9 @@ newer issue makes it list again. An owner asking for a change ("sửa ...") has 
 Look for the spec before saying --no-spec: a small task may have none, but then the issue says so.
 One issue is one result that can finish alone; a spec with several gets one issue each. Say what and when it is done, not
 how to code it. The spec holds requirements, Linear holds progress: on conflict the spec wins and the issue is updated.
+
+verify is for merged work the owner can see or try: it moves to Verify and stays yours. Their ok: done. A fault: claim it
+again, which moves it back to Doing. Work with nothing to see or try goes straight to done.
 
 Linear is a coordination record, not proof of execution. `check` never writes, releases or takes over; a source it
 cannot read is reported as UNKNOWN, never as fine or as stopped. Without an issue it also lists pull requests that name
@@ -27,7 +32,7 @@ lets a task close with an unmerged pull request or CI that is not green. claim a
 The holder is the thread id: --thread, else $T3CODE_THREAD_ID, else $CLAUDE_CODE_SESSION_ID, else $CODEX_THREAD_ID.
 
 Exit: 0 yours / closed / board matches · 10 held by another thread · 11 not claimable (closed, or no record)
-      12 done refused: evidence missing or contradicted · 13 not added yet, or added beside a possible twin
+      12 done or verify refused: evidence missing or contradicted · 13 not added yet, or added beside a possible twin
       14 this repo has no Linear project: no issue needed · 20 check found a mismatch · 21 check could not tell · 1 error.
 For claim, anything but 0 means: do not start the task.
 
@@ -52,6 +57,7 @@ PROJECTS_FILE = os.path.expanduser("~/.claude/linear-projects.json")
 RULE_SINCE = "2026-12-22T07:00:00Z"  # older pull requests predate the rule that every task is registered
 T3_DATA = os.path.expanduser("~/.t3/userdata")
 READ_ONLY = False
+VERIFY = "Verify"
 
 
 class Failure(Exception):
@@ -169,6 +175,22 @@ def add_comment(issue, n, kind, text):
         if CONFLICT in str(e):
             return False
         raise
+
+
+def verify_state(issue):
+    """The team's Verify column, by name only: falling back to another column would hide that the task waits for the owner."""
+    found = next((s for s in issue["team"]["states"]["nodes"] if s["name"] == VERIFY), None)
+    if not found:
+        raise Failure("the team has no %s state; nothing was changed" % VERIFY)
+    return found
+
+
+def waiting_note(issue):
+    """What verify recorded for the owner in this round, or None when the task does not wait in Verify."""
+    if issue["state"]["name"] != VERIFY:
+        return None
+    notes = [unescape(c["body"]) for c in issue["notes"] if field(unescape(c["body"]), "Bấm thử")]
+    return notes[-1] if notes else None
 
 
 def move(issue, kind, name=None):
@@ -361,7 +383,7 @@ def do_claim(a):
         print("HELD: %s is held by another thread. Do not start; ask the owner.\n%s\n" % (label, claim))
         print(report(audit(issue, claim)))
         return HELD
-    if issue["state"]["type"] != "started":
+    if issue["state"]["type"] != "started" or issue["state"]["name"] == VERIFY:
         move(issue, "started", "Doing")
     print("YOURS: %s, round %d. Start work." % (label, n))
     if issue["last_end"]:
@@ -370,7 +392,29 @@ def do_claim(a):
         print("Issue:\n%s" % issue["description"])
     for _, text in gaps(issue):
         print(text)
-    print("Before your final reply: test the \"Xong khi\" yourself, then run done, or release --note if it is not finished.")
+    print("Before your final reply: test the \"Xong khi\" yourself, then run verify when the owner can see or try the result, "
+          "done when there is nothing to see, or release --note if it is not finished.")
+    return 0
+
+
+def do_verify(a):
+    issue, _, claim = load(a.issue)
+    if not claim or holder(claim) != a.thread:
+        print("HELD: this thread does not hold %s." % issue["identifier"] if claim else "NOTHING TO DO: %s has no open claim." % issue["identifier"])
+        return HELD if claim else NOT_CLAIMABLE
+    target = verify_state(issue)
+    problems, lines = evidence(a, issue, claim)
+    if says_nothing(a.try_it):
+        problems.append("--try is missing: what the owner opens or presses, and what counts as a pass")
+    if problems:
+        print("REFUSED: %s stays in %s.\n- %s" % (issue["identifier"], issue["state"]["name"], "\n- ".join(problems)))
+        return REFUSED
+    text = "👀 **Chờ bro thử** từ %s\n\nBấm thử: %s\n\n%s\n\nMã thread: `%s`" % (now(), a.try_it, "\n\n".join(lines), a.thread)
+    gql("mutation($i:CommentCreateInput!){commentCreate(input:$i){success}}", {"i": {"issueId": issue["id"], "body": text}})
+    move(issue, target["type"], VERIFY)
+    print("VERIFY: %s\nREPORT: the owner reads only the chat. Put these lines in your reply:\n"
+          "👀 %s đã merge, chờ bro thử: %s\nBấm thử: %s\nChưa kiểm: %s\nĐóng thread: chưa, bro nhắn \"ok\" hoặc chỗ chưa ổn ở đây"
+          % (issue["identifier"], issue["identifier"], one_line(a.did), a.try_it, one_line(a.left)))
     return 0
 
 
@@ -392,7 +436,19 @@ def do_finish(a):
         print("HELD: %s is held by another thread; only the owner can end that claim.\n%s" % (issue["identifier"], claim))
         return HELD
     if a.command == "done":
+        note = waiting_note(issue)
+        if note:
+            if not a.owner_said and not a.owner_approved:
+                print("REFUSED: %s waits for the owner in %s. Give their words with --owner-said, or claim it again to fix a fault." % (issue["identifier"], VERIFY))
+                return REFUSED
+            a.owner_said = a.owner_said or a.owner_approved
+            for name, label in (("did", "Đã làm"), ("ran", "Đã chạy"), ("result", "Kết quả"), ("left", "Chưa kiểm")):
+                setattr(a, name, getattr(a, name) or field(note, label))
+            if not a.pr and not a.no_pr:
+                a.pr, a.no_pr = pr_links(note), field(note, "Không cần PR")
         problems, lines = evidence(a, issue, claim)
+        if a.owner_said:
+            lines.append("Bro duyệt: “%s”" % a.owner_said)
         if problems:
             print("REFUSED: %s stays open.\n- %s\nFix these and run done again (say what you saw, not just \"pass\"), or release --note." % (issue["identifier"], "\n- ".join(problems)))
             return REFUSED
@@ -442,10 +498,11 @@ def owner_report(issue):
     """The lines the owner needs in chat to close the thread, taken from the record and not from this call's flags."""
     end = unescape(issue["last_end"])
     return ("REPORT: the owner reads only the chat. Put these lines in your reply, filling in the <choices>:\n"
-            "✅ %s Done: %s\nChưa kiểm: %s\nBro duyệt: <rồi | chưa, cần thử gì>\n"
+            "✅ %s Done: %s\nChưa kiểm: %s\nBro duyệt: %s\n"
             "Đóng thread: <được | chưa, còn việc gì>\n"
             "\"được\" only when this thread has no other open task, no unsaved work, nothing running and no question for the owner."
-            % (issue["identifier"], field(end, "Đã làm"), field(end, "Chưa kiểm")))
+            % (issue["identifier"], field(end, "Đã làm"), field(end, "Chưa kiểm"),
+               field(end, "Bro duyệt") or "<không cần, vì sao | chưa, cần thử gì>"))
 
 
 def evidence(a, issue, claim):
@@ -730,6 +787,7 @@ def task_prs(issue, claim):
 def audit(issue, claim):
     bad, unknown, info, possible = [], [], [], []
     state = issue["state"]
+    note = waiting_note(issue) if claim else None
     if claim:
         activity, detail = thread_state(holder(claim) or "")
         info.append("Thread %s: %s (%s)" % (activity, field(claim, "Thread") or "?", detail))
@@ -738,12 +796,16 @@ def audit(issue, claim):
             bad.append("Linear ghi %s nhưng việc chưa được đóng bằng bằng chứng" % state["name"])
         elif state["type"] != "started":
             bad.append("đang bị giữ nhưng Linear ghi %s" % state["name"])
-        if activity == "STOPPED":
+        if note:  # a thread that waits for the owner is expected to be quiet
+            info.append("chờ bro thử: %s" % field(note, "Bấm thử"))
+        elif state["name"] == VERIFY:
+            bad.append("Linear ghi %s nhưng không ghi cần thử gì" % VERIFY)
+        elif activity == "STOPPED":
             bad.append("thread giữ việc đã dừng, việc vẫn chưa đóng hay trả")
         elif activity == "UNKNOWN":
             unknown.append("không biết thread giữ việc còn chạy không")
         urls, possible, sure = task_prs(issue, claim)
-        needs_pr = not field(claim, "Không cần PR")
+        needs_pr = not field(claim, "Không cần PR") and not field(note, "Không cần PR")
     else:
         end = issue["last_end"]
         activity = None
@@ -802,7 +864,7 @@ def audit(issue, claim):
             bad.append("Linear ghi %s nhưng %s chưa merge" % (state["name"], name))
         if claim and pr["state"] == "OPEN" and activity == "STOPPED":
             bad.append("%s đã có code nhưng việc vẫn bị giữ" % name)
-    if claim and kept and all(p["state"] == "MERGED" for p in kept) and state["type"] == "started":
+    if claim and not note and kept and all(p["state"] == "MERGED" for p in kept) and state["type"] == "started":
         bad.append("PR đã merge hết nhưng Linear vẫn ghi %s" % state["name"])
     return {"issue": issue, "bad": bad, "unknown": unknown, "info": info}
 
@@ -901,11 +963,12 @@ def do_status(a):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["add", "update", "claim", "pr", "status", "release", "done", "check"])
+    p.add_argument("command", choices=["add", "update", "claim", "pr", "status", "release", "verify", "done", "check"])
     p.add_argument("issues", nargs="*", metavar="issue")
     for flag in ("--agent", "--title", "--repo", "--no-pr", "--note", "--did", "--ran", "--result", "--left",
                  "--why", "--done-when", "--owner-said", "--spec", "--no-spec", "--skip", "--waits"):
         p.add_argument(flag)
+    p.add_argument("--try", dest="try_it")
     p.add_argument("--pr", action="append", metavar="URL")
     p.add_argument("--later", action="store_true")
     p.add_argument("--seen", type=int, metavar="N")
@@ -913,7 +976,7 @@ def main(argv=None):
     p.add_argument("--thread", default=os.environ.get("T3CODE_THREAD_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID"))
     a = p.parse_args(argv)
     # Comments are read back line by line, so no value may bring a line, or a second link, of its own.
-    for name in ("agent", "title", "no_pr", "note", "did", "ran", "result", "left", "owner_approved", "spec", "no_spec"):
+    for name in ("agent", "title", "no_pr", "note", "did", "ran", "result", "left", "owner_approved", "owner_said", "try_it", "spec", "no_spec"):
         setattr(a, name, one_line(getattr(a, name)))
     a.pr = [re.match(PR_URL, u).group(0) if parse_pr(u) else one_line(u) for u in a.pr or []]
     if a.command == "pr":
@@ -957,7 +1020,7 @@ def main(argv=None):
     if a.command == "claim" and not a.agent:
         p.error("claim needs --agent")
     try:
-        return {"add": do_add, "update": do_update, "claim": do_claim, "status": do_status, "pr": do_pr, "check": do_check}.get(a.command, do_finish)(a)
+        return {"add": do_add, "update": do_update, "claim": do_claim, "status": do_status, "pr": do_pr, "verify": do_verify, "check": do_check}.get(a.command, do_finish)(a)
     except Failure as e:
         print("ERROR: %s. State UNKNOWN: do not start, and do not assume the board changed." % e)
         return 1

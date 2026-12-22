@@ -21,7 +21,12 @@ race two; state Doing
 want "owner-approved takeover: release" 0 "$C" release "$KEY" --thread late --note "dừng ở đây" --owner-approved "cho làm thay"
 want "owner-approved takeover: claim" 0 "$C" claim "$KEY" --agent X --no-pr "live test" --thread late
 want "done without evidence" 12 "$C" done "$KEY" --thread late; state Doing
-want "done" 0 "$C" done "$KEY" --thread late --did "live test" --ran "task-claim.test.sh" --result "tới bước này đều đúng" --left "không có" --no-pr "live test"
+want "verify" 0 "$C" verify "$KEY" --thread late --did "live test" --ran "task-claim.test.sh" --result "tới bước này đều đúng" --left "không có" --no-pr "live test" --try "mở app, thấy nút là pass"; state Verify
+want "waiting is not a mismatch" 0 "$C" check "$KEY"
+want "done without the owner" 12 "$C" done "$KEY" --thread late; state Verify
+want "owner finds a fault" 0 "$C" claim "$KEY" --agent X --no-pr "live test" --thread late; state Doing
+want "verify again" 0 "$C" verify "$KEY" --thread late --did "live test" --ran "task-claim.test.sh" --result "tới bước này đều đúng" --left "không có" --no-pr "live test" --try "mở app, thấy nút là pass"
+want "owner says ok" 0 "$C" done "$KEY" --thread late --owner-said "ok"
 grep -qF "✅ $KEY Done: live test" "$T/out" && grep -qF "Chưa kiểm: không có" "$T/out" && echo "ok   report for the owner" || { echo "FAIL no report: $(cat "$T/out")"; fail=1; }; state Done
 want "closed issue" 11 "$C" claim "$KEY" --agent X --no-pr "live test" --thread other
 linear issue update "$KEY" --state Doing --no-input >/dev/null
