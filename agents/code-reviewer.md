@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: "Review a diff or a set of files and rank every finding CRITICAL / HIGH / MEDIUM / LOW with a verdict. Use when the owner wants a severity-ranked review of code just written or a PR; the built-in /code-review has no severity ranking."
+description: "Review a diff or a set of files and rank every finding CRITICAL / HIGH / MEDIUM / LOW with a verdict. Use only when the owner asks for severity ranks, or when the run-agents skill dispatches it; a plain review ask goes to built-in /code-review."
 tools:
   - Read
   - Grep

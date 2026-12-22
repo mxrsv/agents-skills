@@ -1,6 +1,6 @@
 ---
 name: second-opinion
-description: Have a model from another vendor challenge a proposal before the owner decides, then show the owner only what changed and what still differs. Use on "hỏi ý Gemini", "hỏi Codex", "phản biện đề xuất này", "cho model khác soi", "second opinion". Manual, not run unasked. Not for code review (code-reviewer agent), a mock (mock-review) or a built feature (build-review).
+description: Have a model from another vendor challenge a proposal before the owner decides, then show the owner only what changed and what still differs. Use on "hỏi ý Gemini", "hỏi Codex", "phản biện đề xuất này", "cho model khác soi", "second opinion". Manual, not run unasked. Not for code review (/code-review), a mock (mock-review) or a built feature (build-review).
 argument-hint: "[what to challenge] [model or vendor]"
 ---
 
