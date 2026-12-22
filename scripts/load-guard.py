@@ -9,8 +9,9 @@
 
 A run fits when, with every run of the last two minutes at its full expected size, RESERVE_MB stays free for the owner's apps
 and all runs together stay under BUDGET_MB. A run with nothing else running always starts. High CPU never makes
-a run wait; it is only logged. Expected size = the largest of its last five runs; the first time, a default, or
-the largest of other runs with the same repo, tool and config once three of them are known.
+a run wait; it is only logged. Expected size = the largest of its last five runs. A new command is judged by the same
+test files run before; else by the other file selections of that repo, tool and config (what three quarters of them
+stay under), never by its whole suite, which is far larger; else by a default.
 LOAD_GATE_WAIT=<seconds> waits longer than the default 90. Not covered: bun test, cargo, swift, ffmpeg.
 """
 import calendar, ctypes, fcntl, json, os, re, signal, subprocess, sys, time
@@ -22,7 +23,8 @@ ONLY = E("LOAD_GUARD_ONLY", "")  # tests of this script: see only commands conta
 RESERVE_MB = 3072
 BUDGET_MB = int(E("LOAD_GUARD_BUDGET_MB", 12288))
 STOP_MB = int(E("LOAD_GUARD_STOP_MB", 14336))  # above the budget, so the gate and the stop never fight
-DEFAULT_MB = {"browser": 9000, "playwright": 2500, "node": 3000}  # largest seen 2026-12-22: 9.0, 2.4 and, for one unit file, 3.2 GB
+DEFAULT_MB = {"browser": 9000, "playwright": 2500, "node": 3000, "node files": 1500}
+# Seen 2026-12-22: browser up to 9.1 GB, playwright 2.4, a whole unit suite 6.2; 10 of 11 unit file selections under 1.1
 RAMP_S = float(E("LOAD_GUARD_RAMP_S", 120))  # the browser runs of 2026-12-22 were at full size within 100 s
 INTERVAL = float(E("LOAD_GUARD_INTERVAL", 3))
 # Finds runs that began where the gate is not installed; load-gate.cjs decides about the rest.
@@ -111,7 +113,7 @@ class State:
         for k in ("runs", "waiting", "sizes", "used"):
             self.d.setdefault(k, {})
         self.d["used"] = {k: t for k, t in self.d["used"].items() if time.time() - t < 14 * 86400}
-        self.d["sizes"] = {k: v for k, v in self.d["sizes"].items() if "||" in k}
+        self.d["sizes"] = {k: v for k, v in self.d["sizes"].items() if k.count("\t") == 4}
         for k, field in (("runs", "admitted"), ("waiting", "admit")):  # skip what an older version of this file wrote
             self.d[k] = {p: v for p, v in self.d[k].items() if isinstance(v, dict) and field in v}
         self.procs = processes()
@@ -140,11 +142,7 @@ class State:
         self.lock.close()
 
     def need(self, key, kind):
-        sizes = self.d["sizes"].get(key)
-        if sizes:
-            return max(300, round(max(sizes) * 1.1))
-        family = [max(v) * 1.1 for k, v in self.d["sizes"].items() if k.startswith(key.split("||")[0] + "||")]
-        return round(max(family + ([DEFAULT_MB[kind]] if len(family) < 3 else [300])))
+        return max(300, round(expect(self.d["sizes"], key, kind) * 1.1))
 
     def active(self):
         """Every test run that has begun, also one started where the gate is not installed: pid -> size now, full size."""
@@ -163,6 +161,33 @@ class State:
                 expected = now * 1.2
             found[r] = {"tree": t, "now": now, "full": max(now, expected), "begun": begun}
         return found
+
+
+def expect(sizes, key, kind):
+    """MB for a command. Keys hold repo, tool, config, files and arguments, split by tabs; no files means a whole suite."""
+    if sizes.get(key):
+        return max(sizes[key])
+    *family, files, _ = key.split("\t")
+    known = {}  # files -> largest size seen
+    for k, v in sizes.items():
+        *f, names, _ = k.split("\t")
+        if f == family and v:
+            known[names] = max(known.get(names, 0), max(v))
+    if files and files in known:
+        return known[files]
+    default = DEFAULT_MB["node files" if kind == "node" and files else kind] / 1.1
+    if not files:
+        return max([default, *known.values()])
+    parts = max([v for names, v in known.items() if names and set(names.split(",")) <= set(files.split(","))], default=0)
+    others = sorted(v for names, v in known.items() if names)
+    return max(parts, others[(len(others) * 3 - 1) // 4] if len(others) >= 3 else default)
+
+
+def files_of(args):
+    """The test files or folders a command names."""
+    takes_value = ("-t", "--testNamePattern", "-g", "--grep", "--config", "-c", "--root", "-r", "--dir", "--outputFile", "--output")
+    return ",".join(sorted(a for before, a in zip([""] + args, args) if before not in takes_value
+                           and re.fullmatch(r"[\w@.][\w@./+-]*", a) and re.search(r"/|\.(?:test|spec|browser)\b", a)))
 
 
 def age(proc):
@@ -197,7 +222,8 @@ def fits(need, active, free):
 def admit(pid, tool, args):
     kind = kind_of(" ".join([tool, *args]))
     config = next((b if a in ("--config", "-c") else a.split("=", 1)[1] for a, b in zip(args, args[1:] + [""]) if re.match(r"(?:--config|-c)(?:=|$)", a)), "")
-    key = "|".join([repo_of(os.getcwd()), tool, config, "", *args])[:900]  # up to "||": the family
+    clean = [re.sub(r"\s", " ", f) for f in (repo_of(os.getcwd()), tool, config, files_of(args), "|".join(args))]
+    key = "\t".join(f[:600] for f in clean)
     limit, begun, told = float(E("LOAD_GATE_WAIT", 90)), time.time(), False
     say = lambda text: (sys.stderr.write(text + "\n"), sys.stderr.flush())
     while os.getppid() == pid:  # the test process was stopped while it waited: leave too
@@ -221,7 +247,7 @@ def admit(pid, tool, args):
             waited = time.time() - begun
             if waited >= limit:
                 s.d["waiting"].pop(str(pid), None)
-                log("REFUSED pid %d after %ds, expects %d MB, %d MB available: %s" % (pid, waited, need, free, key[:200]))
+                log("REFUSED pid %d after %ds, expects %d MB, %d MB available: %s" % (pid, waited, need, free, key.replace("\t", " ")[:200]))
                 say("× LOAD GATE: this test run did NOT start. The Mac has no memory left for it (waited %ds). This is not a test "
                     "failure and not a pass. Run it again later, one run at a time, or let it queue in the background: "
                     "LOAD_GATE_WAIT=1500 <the same command>" % waited)
@@ -229,7 +255,7 @@ def admit(pid, tool, args):
             s.d["waiting"][str(pid)] = {"start": me["start"], "since": begun, "need": need, "admit": os.getpid()}
         if not told:
             told = True
-            log("WAIT pid %d, expects %d MB, %d MB available, %d runs active: %s" % (pid, need, free, len(active), key[:200]))
+            log("WAIT pid %d, expects %d MB, %d MB available, %d runs active: %s" % (pid, need, free, len(active), key.replace("\t", " ")[:200]))
             say("[load-gate] waiting: %d test run(s) are using the memory this one needs. It starts by itself." % len(active))
         time.sleep(0.5)
     return 0

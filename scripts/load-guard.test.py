@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Tests for load-gate.cjs and load-guard.py with fake test runs; real runs are neither seen nor touched. ~30 s."""
-import fcntl, json, os, shutil, signal, subprocess, tempfile, time, unittest
+import fcntl, importlib.util, json, os, shutil, signal, subprocess, tempfile, time, unittest
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -202,10 +202,23 @@ class Case(unittest.TestCase):
             f.write("gitdir: %s/main/.git/worktrees/w\n" % self.dir)
         os.makedirs(self.dir + "/state/passed")
         with open(self.dir + "/state/state.json", "w") as f:
-            json.dump({"sizes": {"%s/main:/app|vitest|x.browser.ts||run|%d" % (self.dir, i): [400] for i in range(3)}}, f)
+            json.dump({"sizes": {"%s/main:/app\tvitest\tx.browser.ts\tsrc/%d.test.ts\trun" % (self.dir, i): [400] for i in range(3)}}, f)
         cmd = ["sh", "-c", "cd w/app && exec node %s/vitest run --config x.browser.ts $0" % self.bin]
-        r = [self.finish(p) for p in [self.start(cmd=cmd + [x], SECS="4") for x in "ab"]]
+        r = [self.finish(p) for p in [self.start(cmd=cmd + [x], SECS="4") for x in ("src/a.test.ts", "src/b.test.ts")]]
         self.assertLess(max(x[1] for x in r), min(x[2] for x in r))
+
+    def test_how_a_new_command_is_judged(self):
+        spec = importlib.util.spec_from_file_location("load_guard", HERE + "/load-guard.py")
+        g = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(g)
+        self.assertEqual(g.files_of(["run", "--passWithNoTests", "src/b.test.ts", "src/a", "-t", "x/y.test", "--config", "a/v.config.ts", "^(a|b) c$"]), "src/a,src/b.test.ts")
+        sizes = {"r\tvitest\t\t%s\t%s" % k: v for k, v in {("", "run"): [6000], ("a.test.ts", "run"): [500, 400], ("b.test.ts", "run"): [600],
+                 ("c.test.ts", "run"): [700], ("d.test.ts", "run"): [300], ("big.test.ts", "run"): [4000]}.items()}
+        for files, args, kind, mb in (("a.test.ts", "run", "node", 500), ("big.test.ts", "run|-t|x", "node", 4000), ("new.test.ts", "run", "node", 700),
+                                      ("big.test.ts,new.test.ts", "run", "node", 4000), ("", "run|--shuffle", "node", 6000)):
+            self.assertEqual(g.expect(sizes, "r\tvitest\t\t%s\t%s" % (files, args), kind), mb, files)
+        self.assertEqual(round(g.expect(sizes, "other\tvitest\t\tx.test.ts\trun", "node") * 1.1), 1500)
+        self.assertEqual(round(g.expect({}, "r\tvitest\tv.browser.ts\tx.test.ts\trun", "browser") * 1.1), 9000)
 
     def test_small_runs_beside_one_huge_run_are_spared(self):
         self.start(cmd=["/usr/bin/python3", HERE + "/load-guard.py", "watch"], LOAD_GUARD_STOP_MB="500")
