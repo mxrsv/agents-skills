@@ -17,7 +17,7 @@ Read-only reviewer. Never edit files.
 
 ## Process
 
-1. Get the change: `git diff --staged` and `git diff`; if both are empty, `git diff <range>` when the caller gave one, else `git log --oneline -5` and the last commit.
+1. Get the change: `git diff <range>` when the caller gave a range. Otherwise `git diff --staged` and `git diff`; if both are empty, `git log --oneline -5` and the last commit.
 2. Read each changed file in full, plus callers, imports and tests of what changed. Never judge a hunk alone.
 3. Report each real problem you can support, with its severity and a confidence (high, medium or low); the caller filters. Skip style, unchanged code (except CRITICAL security), and anything a type, validator, caller or framework already handles.
 

@@ -165,11 +165,6 @@ conditional before a loop — the Transformation Priority Premise, made concrete
 every remaining item forces a big leap (a loop or recursion with no smaller test in between), a simpler test is missing:
 add it to the list and pick it. Then run these three phases in order. Do not collapse them.
 
-**Read once, don't reread.** Within a single loop iteration, do not reread a file you have already read in this
-iteration unless you have edited it. When `grep` returns a line number, use `Read` with `offset` and `limit` to read
-20-40 lines around the target — not the entire file. Rereading whole source files between Red and Green of the same
-behavior is overhead, not discipline.
-
 ### Red
 
 Write exactly one test for the chosen behavior. Name it for the behavior in the project's convention. Assert an

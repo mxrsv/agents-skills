@@ -29,7 +29,7 @@ Evidence and Report sections of `~/.claude/agents/read-only-reviewer.md` into it
 
 - **Single UI page or screen:** **1 reviewer** end-to-end across sizes and states. Keeping visual continuity catches cross-section drift better than splitting.
 - **Multi-file code, copy, states, or cross-surface links:** split into **3–5 narrow slices** (owner-named slices, or the sharpest subset for the surface) and run one reviewer per slice in parallel.
-  - Seed each with a concrete brief: exact files/scope, exclusions, rules with `file:line`, Decided/Known lists, required evidence format, and a short output cap.
+  - Seed each with a concrete brief: exact files/scope, exclusions, rules with `file:line`, Decided/Known lists and required evidence format. Ask for every finding and no recap.
   - Before reporting, the coordinator must re-open every `file:line` in **Fix now** to confirm it directly.
 
 If the scope needs more than 5 slices, finish the first batch and note the remainder for the next session rather than cramming one agent.

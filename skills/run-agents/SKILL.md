@@ -17,7 +17,8 @@ required, the spec threshold in `rules/workflow.md` decides; otherwise start. No
 
 ## 2. Pick the model
 
-Always pass `model`: leaving it out inherits the main session's model.
+Pass `model` to a general-purpose agent: leaving it out inherits the main session's model. An agent whose own
+definition sets a model (`code-reviewer`, `read-only-reviewer`, `Explore`) keeps it unless the owner names another.
 
 | Job                                        | `model`  |
 | ------------------------------------------ | -------- |
@@ -72,5 +73,5 @@ skips (a mock, a video) or when the owner names the agents or criteria.
 
 ## 6. Report
 
-Use the output style's reply format. In `Result`, one row per task: task, model, status. Then the decisions taken,
+Use the output style's reply format, with one row per task: task, model, status. Then the decisions taken,
 then what still waits for the owner, only what applies: blocked tasks, and a release if one is due.
