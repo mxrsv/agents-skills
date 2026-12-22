@@ -25,7 +25,7 @@ allowed-tools:
 ## Constraints (read before anything else)
 
 This skill writes production and test code in your working tree. It is an execution skill, not a document generator.
-These constraints shape every step and override any instinct to move faster.
+These constraints apply to every step.
 
 - **The observed-failure gate is load-bearing.** No production-code change until a test has been run and observed to
   fail for the intended reason in this loop. A test that passes on first run is a stop-and-diagnose signal, not
@@ -43,9 +43,9 @@ These constraints shape every step and override any instinct to move faster.
 - **BDD framing.** Tests describe observable behavior, named in the project's existing test-naming convention, asserting
   outcomes through the public interface — never private state. The behavior-naming and Given/When/Then protocol is in
   [references/bdd-framing.md](./references/bdd-framing.md); pull it when Step 2 needs it.
-- **You will be tempted to fake this.** The specific ways an agent fakes TDD, and the discipline that catches each, are
-  in [references/failure-modes.md](./references/failure-modes.md); pull it when a loop feels off (a test passes on first
-  run, no red is shown, the implementation has outrun the test, refactor is being skipped).
+- **When a loop goes off track** (a test passes on first run, no red is shown, the implementation has outrun the test,
+  refactor is being skipped), read [references/failure-modes.md](./references/failure-modes.md). It lists how each
+  shortcut shows and how to correct it.
 - **YAGNI governs the refactor step and the test list.** Apply the rule in
   [references/yagni-rule.md](./references/yagni-rule.md): remove duplication, but do not add abstractions,
   configuration, or indirection without evidence. Speculative structure added "for flexibility" during refactor is a
@@ -55,7 +55,8 @@ These constraints shape every step and override any instinct to move faster.
 
 ## Step 1: Resolve Project Config and Confirm Scope
 
-**Resolve commands.** Read CLAUDE.md's `## Project Discovery` section for the test command (under
+**Resolve commands.** Use the commands the repository's `AGENTS.md` documents, exactly as written there. For any it does
+not name, read CLAUDE.md's `## Project Discovery` section for the test command (under
 `### Commands and Tests`, not `### Frameworks and Tooling`), the lint command, the build command, language, and
 framework. If absent, fall back to `project-discovery.md`. If still absent, run
 `${CLAUDE_SKILL_DIR}/scripts/detect-tdd-context.sh` and parse its output for git state and manifest-inferred commands.
@@ -92,8 +93,8 @@ present it together with this scope report, and wait for approval before startin
 request like that, the skill runs to completion without further human input.
 
 Two things can still block a run, both hard dependencies rather than discretionary checkpoints. A missing test command
-is the first: if it could not be resolved from CLAUDE.md, `project-discovery.md`, the discovery script, or manifest
-inference, ask the user for it, because TDD is impossible without a way to run tests. Exhaust inference before asking.
+is the first: if it could not be resolved from `AGENTS.md`, CLAUDE.md, `project-discovery.md`, the discovery script, or
+manifest inference, ask the user for it, because TDD is impossible without a way to run tests. Exhaust inference before asking.
 The second is the top rung of the scope gate's resolution ladder in Step 2, reached only when the requested behavior
 cannot be delivered without an out-of-scope change.
 
