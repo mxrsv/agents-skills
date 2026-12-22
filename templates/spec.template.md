@@ -68,8 +68,7 @@ Started: {{YYYY-MM-DD}} · Owner: {{owner}} · Repos: {{repo → checkout path, 
 ## Status
 
 - Next: {{exactly one action; name the Build order step it advances when the spec has one}}
-- Done: {{…}}
-- Remaining: {{…}}
+- Issues: {{build order step → Linear issue ID. Who holds it and whether it is done live only in Linear. A repo without a Linear project lists Done and Remaining here instead.}}
 - Checkout / branch / PR: {{…}}
 - Checks run: {{command → result @ commit or working tree}}
 - Blockers: {{none / …}}

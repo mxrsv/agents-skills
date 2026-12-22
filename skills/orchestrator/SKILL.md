@@ -1,6 +1,6 @@
 ---
 name: orchestrator
-description: Tell the owner the next action in a product repo — draft a release Objective's exit criteria, walk the priority ladder over the repo, open threads and PRs, and end with three short Vietnamese blocks (✅ done · 🔴 next · ⏸ paused). Use when the owner asks "làm gì tiếp", "việc tiếp theo", "what's next", "/orchestrator", "0.17 gồm gì" (any version) or for release readiness. Manual in v1, not run unasked. Not for shaping a feature (kyant-intent, grilling). Never dispatches agents, merges or ships.
+description: Tell the owner the next action in a product repo — draft a release Objective's exit criteria, walk the priority ladder over the repo, Linear, open threads and PRs, and end with three short Vietnamese blocks (✅ done · 🔴 next · ⏸ paused). Use when the owner asks "làm gì tiếp", "việc tiếp theo", "what's next", "/orchestrator", "0.17 gồm gì" (any version) or for release readiness. Manual in v1, not run unasked. Not for shaping a feature (kyant-intent, grilling). Never dispatches agents, merges or ships.
 ---
 
 # orchestrator — the owner always knows the next action
@@ -16,13 +16,14 @@ TRIAL v1, 2026-12-20 → TinySift 0.17 release or 2027-01-17, whichever comes fi
 
   Challenge the owner's Objective with evidence when it conflicts with PRODUCT.md or real data; never change it yourself.
 - **Task**: project priority, from the ladder (§3).
-- **Step**: inside a task, from the spec's build order and `Next:` line. If missing, infer from spec and git and say so.
+- **Step**: inside a task, from the spec's build order and `Next:` line; whether a step is taken or done comes from Linear. If missing, infer from spec and git and say so.
 
 ## 1. Check context (read-only, just do it)
 
 Before proposing, re-verify every fact the proposal rests on: PR merged? Feature switch on in the release build? Old decision still matches PRODUCT.md? Read open threads (`t3_thread_list`) and open PRs, not only the repo. Scan at task end or when asked; mid-task read only `Next:`.
 
-- Another thread or PR already owns the task → report its status with its link; don't propose redoing it.
+- Repo with a Linear project (listed in `~/.claude/linear-projects.json`): run `~/.claude/scripts/task-claim check` and `linear issue query --team MXR --project "<name>"` before proposing. The spec gives order and decisions, Linear gives holder and progress. Report every mismatch and UNKNOWN that touches the proposal; never read UNKNOWN as free.
+- Another issue, thread or PR already owns the task → report its status with its link; don't propose redoing it.
 - Two sessions on one scope with different conclusions → rung 2.
 
 Don't: say a feature reaches users because its PR merged; check that its switch is on in the release build.
@@ -64,7 +65,7 @@ Release overdue = the Releases criteria in `~/.claude/CLAUDE.md` are met. Then a
 ## 4. Output (chat, Vietnamese)
 
 - ✅ Vừa xong: one line of numbers.
-- 🔴 Tiếp theo: one action + one-line why.
+- 🔴 Tiếp theo: one action, with its issue ID when it has one + one-line why.
 - ⏸ Đang dừng: paused work and where it resumes.
 
 Details live in the spec; explain only when asked. Propose one action; don't hand over a list to sort.

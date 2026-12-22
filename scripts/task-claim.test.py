@@ -6,6 +6,7 @@ sys.dont_write_bytecode = True
 LOADER = importlib.machinery.SourceFileLoader("task_claim", os.path.join(os.path.dirname(os.path.abspath(__file__)), "task-claim"))
 tc = importlib.util.module_from_spec(importlib.util.spec_from_loader("task_claim", LOADER))
 LOADER.exec_module(tc)
+REAL_LOAD_PROJECTS = tc.load_projects
 REAL_FACTS = tc.pr_facts
 STATES = [{"id": t, "name": n, "type": t} for t, n in (("backlog", "Backlog"), ("started", "Doing"), ("completed", "Done"))]
 PR = "https://github.com/o/r/pull/%d"
@@ -21,6 +22,7 @@ class Case(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         tc.T3_DATA, tc.READ_ONLY = self.dir.name, False
+        tc.load_projects = dict
         self.server(True)
         db = self.db()
         db.executescript("""create table orchestration_v2_projection_threads(thread_id,updated_at,archived_at,deleted_at,payload_json);
@@ -297,6 +299,137 @@ class Scenes(Case):
         self.search = (None, "network down")
         self.check(tc.UNSURE, "không tìm được hết PR")
         self.assertNotIn("không thấy PR nào", self.out)
+
+
+class Register(Case):
+    """add, update, the notes printed by claim, and pull requests that no issue covers."""
+    ADD = ["add", "Bấm Settings lần đầu không mở", "--repo", "o/r", "--why", "user bấm hai lần mới mở"]
+
+    def setUp(self):
+        super().setUp()
+        tc.load_projects = lambda: {"o/r": "App"}
+        self.issues, self.sha, self.late, self.created = [], "aaaaaaa1", None, []
+        self.description, self.remotes = "", []
+        tc.git_remotes = lambda: self.remotes
+        base = tc.gql
+        def gql(query, variables):
+            if "projects(" in query:
+                return {"projects": {"nodes": [{"id": "p1", "name": "App", "teams": {"nodes": [{"id": "t1", "states": {"nodes": STATES}}]}}]}}
+            if "issueCreate" in query:
+                self.assertFalse(tc.READ_ONLY)
+                if self.late:
+                    self.issues.append(self.late)
+                node = dict(number=max([i["number"] for i in self.issues] or [0]) + 1, title=variables["i"]["title"])
+                node.update(identifier="MXR-%d" % node["number"], state={"name": "Backlog", "type": "backlog"}, updatedAt=stamp())
+                self.issues.append(node); self.created.append(variables["i"])
+                return {"issueCreate": {"issue": {"identifier": node["identifier"], "number": node["number"], "url": "u"}}}
+            if "project:{id" in query:
+                return {"issues": {"nodes": list(self.issues), "pageInfo": {"hasNextPage": False, "endCursor": None}}}
+            if "description:$d" in query:
+                self.writes += 1; self.description = variables["d"]
+                return {}
+            if "filter:$where" in query:
+                return {"issues": {"nodes": [{"identifier": "MXR-1", "trashed": None}], "pageInfo": {"hasNextPage": False, "endCursor": None}}}
+            data = base(query, variables)
+            if "issue" in data:
+                data["issue"]["description"] = self.description
+            return data
+        tc.gql = gql
+        self.listed = ([], None)
+        def gh(*args):
+            if args[0] == "api":
+                return (None, "HTTP 500") if self.sha is None else ([{"sha": self.sha}] if self.sha else [], None)
+            return self.listed if any("created:" in a for a in args) else self.search
+        tc.gh = gh
+
+    def issue(self, n, title, kind="backlog"):
+        return {"number": n, "identifier": "MXR-%d" % n, "title": title, "updatedAt": stamp(), "state": {"name": kind, "type": kind}}
+
+    def test_must_read_the_list_before_adding(self):
+        self.issues = [self.issue(4, "Nút Settings hỏng"), self.issue(5, "Việc khác")]
+        self.assertEqual(self.run_cli(*self.ADD, "--done-when", "bấm 1 lần là mở"), tc.NOT_ADDED)
+        self.assertIn("MXR-4", self.out); self.assertIn("--seen 5", self.out); self.assertEqual(self.created, [])
+        self.assertEqual(self.run_cli(*self.ADD, "--done-when", "bấm 1 lần là mở", "--seen", "4"), tc.NOT_ADDED)
+        self.assertEqual(self.created, [])
+        self.assertEqual(self.run_cli(*self.ADD, "--done-when", "bấm 1 lần là mở", "--seen", "5"), 0, self.out)
+        self.assertIn("MXR-6", self.out); self.assertIn("not claimed", self.out)
+        self.assertEqual((self.created[0]["projectId"], self.created[0]["stateId"]), ("p1", "backlog"))
+
+    def test_the_later_of_two_simultaneous_twins_is_told(self):
+        self.late = self.issue(1, "Settings không mở")
+        self.assertEqual(self.run_cli(*self.ADD, "--done-when", "bấm 1 lần là mở", "--seen", "0"), tc.NOT_ADDED)
+        self.assertIn("MXR-1", self.out); self.assertIn("MXR-2", self.out)
+
+    def test_needs_a_done_condition_unless_later(self):
+        self.assertEqual(self.run_cli(*self.ADD, "--seen", "0"), 2)
+        self.assertEqual(self.run_cli(*self.ADD, "--seen", "0", "--done-when", "xong"), 2)
+        self.assertEqual(self.run_cli("add", "Đủ tên", "--repo", "o/r", "--seen", "0", "--later"), 2)
+        self.assertEqual(self.run_cli(*self.ADD, "--seen", "0", "--later"), 0, self.out)
+        self.description = self.created[0]["description"]
+        self.claim("live"); self.assertIn("INCOMPLETE", self.out)
+        self.assertEqual(self.run_cli("update", "MXR-1", "--thread", "live", "--done-when", "bấm 1 lần là mở"), 0, self.out)
+        self.claim("live"); self.assertNotIn("INCOMPLETE", self.out)
+        self.assertIn("user bấm hai lần", self.description)
+
+    def test_repo_without_a_project_needs_no_issue(self):
+        self.assertEqual(self.run_cli("add", "Tên việc", "--repo", "o/none", "--why", "lý do đây", "--done-when", "chạy được"), tc.NO_PROJECT)
+        self.assertIn("go on", self.out)
+        self.assertEqual(self.created, [])
+
+    def test_a_missing_list_is_an_error_not_an_exemption(self):
+        tc.load_projects, tc.PROJECTS_FILE = REAL_LOAD_PROJECTS, self.dir.name + "/none.json"
+        self.assertEqual(self.run_cli(*self.ADD, "--done-when", "mở được"), 1, self.out)
+        self.assertIn("UNKNOWN", self.out)
+        self.assertEqual(self.run_cli("check"), tc.UNSURE, self.out)
+        self.assertIn("cannot read the list", self.out)
+
+    def test_the_folder_decides_the_repo(self):
+        words = ["add", "Tên việc", "--why", "lý do đây", "--done-when", "chạy được", "--seen", "0"]
+        self.assertEqual(self.run_cli(*words, "--repo", "folder-name"), 2)
+        self.remotes = ["x/other", "O/R"]
+        self.assertEqual(self.run_cli(*words, "--repo", "o/typo"), 0, self.out)
+        self.assertEqual(self.run_cli(*words[:-1], "1"), 0, self.out)
+        self.assertEqual(self.run_cli("add", "MXR-5", *words[2:]), 2)
+        self.assertIn("run claim", self.out)
+
+    def test_spec_change_is_told_until_reconciled(self):
+        spec = "docs/specs/2026-01-01-x.md#phần 2"
+        self.assertEqual(self.run_cli(*self.ADD, "--done-when", "mở được", "--spec", spec, "--seen", "0"), 0, self.out)
+        self.description = self.created[0]["description"]
+        self.claim("live"); self.assertNotIn("SPEC", self.out)
+        self.sha = "bbbbbbb2"
+        self.claim("live"); self.assertIn("SPEC CHANGED", self.out)
+        self.check(tc.UNSURE, "spec đã đổi")
+        self.assertEqual(self.run_cli("update", "MXR-1", "--thread", "dead", "--spec", spec), tc.HELD)
+        self.assertEqual(self.run_cli("update", "MXR-1", "--thread", "live", "--spec", spec), 0, self.out)
+        self.claim("live"); self.assertNotIn("SPEC", self.out)
+        self.assertEqual(self.description.count("Spec"), 1)
+        self.sha = None
+        self.claim("live"); self.assertIn("SPEC UNKNOWN", self.out)
+
+    def test_board_shows_pull_requests_without_an_issue(self):
+        def pr(n, title, bot=False):
+            return {"url": PR % n, "title": title, "body": "", "headRefName": "b", "author": {"is_bot": bot}}
+        self.claim("live")
+        self.prs = {PR % n: ("OPEN", "PASS") for n in (1, 2, 3, 4)}
+        self.run_cli("pr", "MXR-1", PR % 1, "--thread", "live")
+        self.listed = ([pr(1, "recorded"), pr(2, "fix MXR-9"), pr(3, "forgotten"), pr(4, "bump", True)], None)
+        self.assertEqual(self.run_cli("check"), tc.MISMATCH, self.out)
+        self.assertIn("pull/3", self.out)
+        for n in (2, 4):
+            self.assertNotIn("pull/%d" % n, self.out)
+        self.assertNotIn("không có issue: " + PR % 1, self.out)
+        gql = tc.gql
+        def broken(query, variables):
+            if "issue(id:$id){id identifier" in query:
+                raise tc.Failure("one issue is unreadable")
+            return gql(query, variables)
+        tc.gql = broken
+        self.assertEqual(self.run_cli("check"), tc.UNSURE, self.out)
+        self.assertNotIn("PR không có issue", self.out)
+        tc.gql = gql
+        self.listed = (None, "network down")
+        self.assertEqual(self.run_cli("check"), tc.UNSURE, self.out)
 
 
 class Finish(Case):

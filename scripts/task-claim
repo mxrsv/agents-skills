@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""Claim a Linear issue so two agent threads never work on the same task, and check the board against reality.
+"""Register a task in Linear, claim it so two agent threads never work on it, and check the board against reality.
 
+  task-claim add     "<what the user gets or suffers>" --why "..." --done-when "<one yes/no check>"
+                     [--repo owner/name] [--owner-said "<owner's words>"] [--spec <path>#<section>] [--skip "<out of scope>"]
+                     [--waits "<owner decision still open>"] [--later] [--seen N]
+  task-claim update  MXR-51 [--done-when "..."] [--spec <path>#<section>]   fill a gap, or record the spec was reread
   task-claim claim   MXR-51 --agent "Claude Code" [--title "<thread title>"] (--repo owner/name | --no-pr "<why>")
   task-claim pr      MXR-51 <pull request url>              record a pull request of this task
   task-claim status  MXR-51
@@ -8,15 +12,22 @@
   task-claim done    MXR-51 --did "..." --ran "..." --result "..." --left "..." (--pr <url>... | --no-pr "<why>")
   task-claim check   [MXR-51 ...]                           read-only: compare Linear with threads, PRs and CI
 
+add creates nothing until you read the project's issues: without --seen it lists them and prints the --seen to use; a
+newer issue makes it list again. An owner asking for a change ("sửa ...") has allowed adding and claiming it. Registering is not claiming. --later allows a missing --done-when; fill it before editing.
+One issue is one result that can finish alone; a spec with several gets one issue each. Say what and when it is done, not
+how to code it. The spec holds requirements, Linear holds progress: on conflict the spec wins and the issue is updated.
+
 Linear is a coordination record, not proof of execution. `check` never writes, releases or takes over; a source it
-cannot read is reported as UNKNOWN, never as fine or as stopped.
+cannot read is reported as UNKNOWN, never as fine or as stopped. Without an issue it also lists pull requests that name
+no issue, in repos that have a project; commits pushed straight to the default branch are not seen.
 
 release and done accept --owner-approved "<owner's words>" to act on a claim held by another thread; on done it also
 lets a task close with an unmerged pull request or CI that is not green. claim accepts it when the issue is Doing with no record.
 The holder is the thread id: --thread, else $T3CODE_THREAD_ID, else $CLAUDE_CODE_SESSION_ID, else $CODEX_THREAD_ID.
 
 Exit: 0 yours / closed / board matches · 10 held by another thread · 11 not claimable (closed, or no record)
-      12 done refused: evidence missing or contradicted · 20 check found a mismatch · 21 check could not tell · 1 error.
+      12 done refused: evidence missing or contradicted · 13 not added yet, or added beside a possible twin
+      14 this repo has no Linear project: no issue needed · 20 check found a mismatch · 21 check could not tell · 1 error.
 For claim, anything but 0 means: do not start the task.
 
 How it locks: round n of an issue has one fixed comment id, derived from (issue, n). Linear refuses a second
@@ -34,7 +45,10 @@ import argparse, concurrent.futures, datetime, hashlib, json, os, re, sqlite3, s
 
 API = "https://api.linear.app/graphql"
 CONFLICT = "conflict on insert of Comment"
-HELD, NOT_CLAIMABLE, REFUSED, MISMATCH, UNSURE = 10, 11, 12, 20, 21
+HELD, NOT_CLAIMABLE, REFUSED, NOT_ADDED, NO_PROJECT, MISMATCH, UNSURE = 10, 11, 12, 13, 14, 20, 21
+# {"owner/repo": "Linear project"}: repos whose tasks must be registered. Kept out of this public repo; it names private ones.
+PROJECTS_FILE = os.path.expanduser("~/.claude/linear-projects.json")
+RULE_SINCE = "2026-12-22T07:00:00Z"  # older pull requests predate the rule that every task is registered
 T3_DATA = os.path.expanduser("~/.t3/userdata")
 READ_ONLY = False
 
@@ -79,7 +93,7 @@ def comment_id(issue_uuid, n, kind):
 
 
 def load(key):
-    query = """query($id:String!,$after:String){issue(id:$id){id identifier title trashed
+    query = """query($id:String!,$after:String){issue(id:$id){id identifier title description trashed
       state{name type} team{states(first:50){nodes{id name type}}}
       comments(first:100,after:$after){nodes{id body createdAt} pageInfo{hasNextPage endCursor}}}}"""
     bodies, comments, after = {}, [], None
@@ -91,6 +105,7 @@ def load(key):
         if not page["hasNextPage"]:
             break
         after = page["endCursor"]
+    issue["comments"]["nodes"] = comments
     n = 1
     while comment_id(issue["id"], n, "release") in bodies:
         n += 1
@@ -164,6 +179,147 @@ def move(issue, kind, name=None):
         {"id": issue["id"], "s": target["id"]})
 
 
+# ---- registering ----
+
+def project_issues(project_id):
+    found, after = [], None
+    while True:
+        page = gql("""query($p:ID!,$after:String){issues(first:100,after:$after,filter:{project:{id:{eq:$p}}})
+            {nodes{number identifier title updatedAt state{name type}} pageInfo{hasNextPage endCursor}}}""",
+                   {"p": project_id, "after": after})["issues"]
+        found += page["nodes"]
+        if not page["pageInfo"]["hasNextPage"]:
+            return found
+        after = page["pageInfo"]["endCursor"]
+
+
+def spec_parts(description):
+    """(path#section, recorded sha, repo) of the issue's Spec line, or None."""
+    found = re.search(r"^\*\*Spec:\*\* `([^`]+)` @ `([^`]+)` \(`([^`]+)`\)", description or "", re.M)
+    return found.groups() if found else None
+
+
+def spec_sha(repo, spec):
+    """Last commit of the spec on the default branch; "none" when it is not there yet."""
+    commits, err = gh("api", "-X", "GET", "repos/%s/commits" % repo, "-f", "path=%s" % spec.split("#")[0], "-f", "per_page=1")
+    if err:
+        raise Failure("cannot read the spec's history: %s" % err[:160])
+    return commits[0]["sha"][:10] if commits else "none"
+
+
+def spec_line(repo, spec):
+    return "**Spec:** `%s` @ `%s` (`%s`)" % (spec, spec_sha(repo, spec), repo)
+
+
+def gaps(issue):
+    """What to settle in the issue before editing code: (short, for the agent) pairs."""
+    found, text = [], issue.get("description") or ""
+    done_when = re.search(r"Xong khi:\**\s*(\S.*)", text)
+    if not done_when or done_when.group(1).startswith("chưa rõ"):
+        found.append(("chưa ghi xong khi nào", 'INCOMPLETE: no "Xong khi". Find it out, then run update --done-when before editing.'))
+    spec = spec_parts(text)
+    if spec:
+        try:
+            if spec_sha(spec[2], spec[0]) != spec[1]:
+                found.append(("spec đã đổi từ lúc ghi issue, cần đối chiếu", "SPEC CHANGED since this issue was written: reread %s. The spec wins: "
+                              "correct the issue, then run update --spec \"%s\" before editing." % (spec[0], spec[0])))
+        except Failure as e:
+            found.append(("không đọc được spec để đối chiếu", "SPEC UNKNOWN: %s. Compare %s by hand before editing." % (e, spec[0])))
+    return found
+
+
+def load_projects():
+    """Without the list nobody can tell which repos are exempt, so that is a failure, never "no issue needed"."""
+    try:
+        text = os.environ.get("TASK_CLAIM_PROJECTS")
+        if not text:
+            with open(PROJECTS_FILE) as f:
+                text = f.read()
+        return dict(json.loads(text))
+    except (OSError, ValueError, TypeError) as e:
+        raise Failure("cannot read the list of repos with a Linear project (%s): %s" % (PROJECTS_FILE, e))
+
+
+def git_remotes():
+    try:
+        out = subprocess.run(["git", "remote", "-v"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Failure("cannot read this folder's git remotes: %s" % e)
+    return re.findall(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?\s", out.stdout)
+
+
+def do_add(a):
+    # The folder decides, not only the caller: a mistyped --repo must not excuse a repo that has a project.
+    known = {k.lower(): (k, v) for k, v in load_projects().items()}
+    repos = ([a.repo] if a.repo else []) + git_remotes()
+    a.repo, name = next((known[r.lower()] for r in repos if r.lower() in known), (None, None))
+    if not name:
+        print("NO PROJECT: %s has no Linear project. No issue and no claim needed: both gates are passed, go on with the task." % (repos[0] if repos else "this folder"))
+        return NO_PROJECT
+    projects = gql("""query($n:String!){projects(first:2,filter:{name:{eq:$n}}){nodes{id name teams(first:1){nodes{id
+        states(first:50){nodes{id name type}}}}}}}""", {"n": name})["projects"]["nodes"]
+    if len(projects) != 1:
+        raise Failure("found %d Linear projects named %s" % (len(projects), name))
+    project, team = projects[0], projects[0]["teams"]["nodes"][0]
+    issues = project_issues(project["id"])
+    newest = max([i["number"] for i in issues] or [0])
+    if a.seen is None or a.seen < newest:
+        recent = (datetime.datetime.utcnow() - datetime.timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%S")
+        print("STEP 1 OF 2, nothing added yet. Compare your task with the issues of %s (open, or closed in the last 14 days):" % name)
+        for i in sorted(issues, key=lambda i: -i["number"]):
+            if i["state"]["type"] not in ("completed", "canceled", "duplicate") or i["updatedAt"][:19] >= recent:
+                print("  %s [%s] %s" % (i["identifier"], i["state"]["name"], i["title"]))
+        print("STEP 2, your turn, no need to ask the owner unless unsure:\n  same task as one above -> claim that issue\n  not sure -> ask the owner"
+              "\n  none is the same -> the owner's request already allows it: run the same add command again now with --seen %d" % newest)
+        return NOT_ADDED
+    lines = ["**Vì sao:** %s" % one_line(a.why)]
+    if a.owner_said:
+        lines.append("**Bro nói:** “%s”" % one_line(a.owner_said))
+    lines.append("**Xong khi:** %s" % (one_line(a.done_when) or "chưa rõ, điền trước khi sửa"))
+    if a.skip:
+        lines.append("**Không đụng:** %s" % one_line(a.skip))
+    if a.waits:
+        lines.append("**Chờ bro chốt:** %s" % one_line(a.waits))
+    if a.spec:
+        lines.append(spec_line(a.repo, a.spec))
+    state = next(s for s in team["states"]["nodes"] if s["type"] == "backlog")
+    made = gql("mutation($i:IssueCreateInput!){issueCreate(input:$i){issue{identifier number url}}}",
+               {"i": {"teamId": team["id"], "projectId": project["id"], "stateId": state["id"], "title": one_line(a.issue),
+                      "description": "\n\n".join(lines)}})["issueCreate"]["issue"]
+    print("ADDED: %s %s in Backlog, not claimed." % (made["identifier"], made["url"]))
+    twins = [i for i in project_issues(project["id"]) if newest < i["number"] < made["number"]]
+    if twins:
+        print("POSSIBLE TWIN: added by another thread at the same moment:")
+        for i in twins:
+            print("  %s %s" % (i["identifier"], i["title"]))
+        print("Same task: cancel %s and use theirs. Different: go on with yours." % made["identifier"])
+        return NOT_ADDED
+    return 0
+
+
+def do_update(a):
+    issue, _, claim = load(a.issue)
+    if claim and holder(claim) != a.thread:
+        print("HELD: %s is held by another thread; do not change it.\n%s" % (issue["identifier"], claim))
+        return HELD
+    text = issue.get("description") or ""
+    known = spec_parts(text)
+    if a.spec and not a.repo and not known:
+        raise Failure("this issue has no spec yet: give --repo owner/name too")
+    for name, line in (("Xong khi", a.done_when and "**Xong khi:** %s" % one_line(a.done_when)),
+                       ("Spec", a.spec and spec_line(a.repo or (known[2] if known else ""), a.spec))):
+        if not line:
+            continue
+        pattern = r"^\*\*%s:\*\*.*$" % name
+        text = re.sub(pattern, lambda _: line, text, count=1, flags=re.M) if re.search(pattern, text, re.M) else (text + "\n\n" + line).strip()
+    gql("mutation($id:String!,$d:String!){issueUpdate(id:$id,input:{description:$d}){success}}", {"id": issue["id"], "d": text})
+    print("UPDATED: %s" % issue["identifier"])
+    if a.spec and not a.done_when:
+        now_says = re.search(r"Xong khi:\**\s*(.*)", text)
+        print("Its Xong khi still says: %s\nIf the spec now says otherwise, run update --done-when too, before editing." % (now_says.group(1) if now_says else "(nothing)"))
+    return 0
+
+
 def now():
     return datetime.datetime.now().strftime("%H:%M ngày %d/%m/%Y")
 
@@ -201,6 +357,11 @@ def do_claim(a):
     print("YOURS: %s, round %d. Start work." % (label, n))
     if issue["last_end"]:
         print("Previous round ended with:\n%s" % issue["last_end"])
+    if issue.get("description"):
+        print("Issue:\n%s" % issue["description"])
+    for _, text in gaps(issue):
+        print(text)
+    print("Before your final reply: test the \"Xong khi\" yourself, then run done, or release --note if it is not finished.")
     return 0
 
 
@@ -224,7 +385,7 @@ def do_finish(a):
     if a.command == "done":
         problems, lines = evidence(a, issue, claim)
         if problems:
-            print("REFUSED: %s stays open.\n- %s" % (issue["identifier"], "\n- ".join(problems)))
+            print("REFUSED: %s stays open.\n- %s\nFix these and run done again (say what you saw, not just \"pass\"), or release --note." % (issue["identifier"], "\n- ".join(problems)))
             return REFUSED
         text = "✅ **Xong** lúc %s\n\n%s" % (now(), "\n\n".join(lines))
     else:
@@ -551,6 +712,7 @@ def audit(issue, claim):
     if claim:
         activity, detail = thread_state(holder(claim) or "")
         info.append("Thread %s: %s (%s)" % (activity, field(claim, "Thread") or "?", detail))
+        unknown += [short for short, _ in gaps(issue) if "spec" in short]
         if state["type"] == "completed":
             bad.append("Linear ghi %s nhưng việc chưa được đóng bằng bằng chứng" % state["name"])
         elif state["type"] != "started":
@@ -631,6 +793,26 @@ def report(r):
     return "\n".join(lines)
 
 
+def uncovered(issues):
+    """(urls of recent pull requests that no issue covers, repos that could not be read)."""
+    recorded = {parse_pr(u) for i in issues for c in i["comments"]["nodes"] + i["notes"] for u in re.findall(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+", c["body"])}
+    since = max(RULE_SINCE, (datetime.datetime.utcnow() - datetime.timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    missing, unread = [], []
+    try:
+        repos = load_projects()
+    except Failure as e:
+        return [], [str(e)]
+    for repo in repos:
+        prs, err = gh("pr", "list", "-R", repo, "--state", "all", "--search", "created:>=%s" % since, "--limit", "200", "--json", "url,title,body,headRefName,author")
+        if err:
+            unread.append("không đọc được PR của %s" % repo)
+        for p in prs or []:
+            named = re.search(r"\bMXR-\d+", " ".join((p["title"], p["body"] or "", p["headRefName"])), re.I)
+            if not named and not p["author"].get("is_bot") and parse_pr(p["url"]) not in recorded:
+                missing.append("%s %s" % (p["url"], p["title"]))
+    return missing, unread
+
+
 def pages(query, variables, root):
     nodes, after = [], None
     while True:
@@ -658,10 +840,14 @@ def do_check(a):
         old = set(find_issues({"comments": {"some": {"body": {"contains": "Mã thread:"}}}})) - set(keys)
         keys += sorted(old)
 
+    loaded, unloaded = [], []
+
     def one(key):
         try:
             issue, _, claim = load(key)
+            loaded.append(issue)
         except Failure as e:
+            unloaded.append(key)
             return {"issue": {"identifier": key, "title": "", "state": {"name": "UNKNOWN"}}, "bad": [], "unknown": ["không đọc được việc này: %s" % e], "info": []}
         if a.issues or claim or key not in old and issue["state"]["type"] in ("started", "completed"):
             return audit(issue, claim)
@@ -674,24 +860,34 @@ def do_check(a):
     for r in sorted(results, key=lambda r: (not r["bad"], not r["unknown"])):
         print(report(r))
     bad, unsure = sum(bool(r["bad"]) for r in results), sum(bool(r["unknown"]) and not r["bad"] for r in results)
+    missing, unread = uncovered(loaded) if not a.issues else ([], [])
+    if unloaded and missing:  # the issue that records these may be one of those that could not be read
+        unread, missing = unread + ["%d PR chưa thấy issue, vì có việc không đọc được" % len(missing)], []
+    for text in missing:
+        print("⚠️ PR không có issue: %s" % text)
+    for repo in unread:
+        print("❔ KHÔNG RÕ: %s" % repo)
     print("Đã soi %d việc: %d lệch, %d không rõ, %d khớp. Chỉ đọc, không sửa gì." % (len(results), bad, unsure, len(results) - bad - unsure))
-    return MISMATCH if bad else UNSURE if unsure else 0
+    return MISMATCH if bad or missing else UNSURE if unsure or unread else 0
 
 
 def do_status(a):
     issue, n, claim = load(a.issue)
     print("%s %s | %s" % (issue["identifier"], issue["state"]["name"], issue["title"]))
-    print(claim if claim else "No open claim.")
+    print("%s\n\n%s" % (issue.get("description") or "(no description)", claim if claim else "No open claim: free to claim."))
     return 0
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["claim", "pr", "status", "release", "done", "check"])
+    p.add_argument("command", choices=["add", "update", "claim", "pr", "status", "release", "done", "check"])
     p.add_argument("issues", nargs="*", metavar="issue")
-    for flag in ("--agent", "--title", "--repo", "--no-pr", "--note", "--did", "--ran", "--result", "--left"):
+    for flag in ("--agent", "--title", "--repo", "--no-pr", "--note", "--did", "--ran", "--result", "--left",
+                 "--why", "--done-when", "--owner-said", "--spec", "--skip", "--waits"):
         p.add_argument(flag)
     p.add_argument("--pr", action="append", metavar="URL")
+    p.add_argument("--later", action="store_true")
+    p.add_argument("--seen", type=int, metavar="N")
     p.add_argument("--owner-approved", metavar="WORDS")
     p.add_argument("--thread", default=os.environ.get("T3CODE_THREAD_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID"))
     a = p.parse_args(argv)
@@ -703,7 +899,17 @@ def main(argv=None):
         if len(a.issues) != 2 or not parse_pr(a.issues[1]):
             p.error("pr needs an issue and a GitHub pull request link")
         a.url = re.match(PR_URL, a.issues.pop()).group(0)
-    for i, text in enumerate(a.issues):
+    if a.command == "add" and (len(a.issues) != 1 or says_nothing(a.why) or not a.later and says_nothing(a.done_when)):
+        p.error('add needs one title, --why and --done-when "<one yes/no check>" (--later: it may wait)')
+    if a.command == "add" and re.match(r"^\s*[A-Za-z]+-\d+\s*$", a.issues[0]):
+        p.error("%s is registered already: run claim on it" % a.issues[0].strip())
+    if a.command in ("add", "update") and a.repo and not re.match(r"^[\w.-]+/[\w.-]+$", a.repo):
+        p.error("--repo is owner/name; add finds it from the git remotes when you leave it out")
+    if a.command == "update" and not a.done_when and not a.spec:
+        p.error("update needs --done-when or --spec")
+    if a.spec and "`" in a.spec:
+        p.error("--spec has no backticks")
+    for i, text in enumerate(a.issues if a.command != "add" else []):
         key = re.search(r"\b[A-Za-z][A-Za-z0-9]*-\d+\b", text.split("/issue/")[-1])
         if not key:
             p.error("not an issue id or link: %s" % text)
@@ -719,14 +925,14 @@ def main(argv=None):
             p.error("--repo is owner/name")
     if a.command == "release" and says_nothing(a.note):
         p.error("release needs --note with where the work stopped")
-    if a.command not in ("status", "check") and not a.thread:
+    if a.command not in ("add", "status", "check") and not a.thread:
         p.error("no thread id: pass --thread")
     if a.thread and re.search(r"[`\s]", a.thread):
         p.error("a thread id has no spaces or backticks")
     if a.command == "claim" and not a.agent:
         p.error("claim needs --agent")
     try:
-        return {"claim": do_claim, "status": do_status, "pr": do_pr, "check": do_check}.get(a.command, do_finish)(a)
+        return {"add": do_add, "update": do_update, "claim": do_claim, "status": do_status, "pr": do_pr, "check": do_check}.get(a.command, do_finish)(a)
     except Failure as e:
         print("ERROR: %s. State UNKNOWN: do not start, and do not assume the board changed." % e)
         return 1
