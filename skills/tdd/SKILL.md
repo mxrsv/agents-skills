@@ -7,7 +7,7 @@ description: >
   the Transformation Priority Premise (TPP) or ZOMBIES ordering, or grow a feature behavior-by-behavior with tests
   leading. This skill writes and changes code; it does not produce a test plan document, review or
   audit existing code (use code-review), restructure existing code outside a TDD loop (use simplify), specify what a
-  feature should do (use kyant-intent), or find the root cause of a bug (use diagnosing-bugs). Runs its loop to
+  feature should do (use kyant-intent), or find the root cause of a bug. Runs its loop to
   completion without pausing for review unless asked to stop after each behavior.
 argument-hint: "[what to build, a behavior to drive, or a path to a spec/plan]"
 allowed-tools:
@@ -78,7 +78,7 @@ its dependencies as outside it. Record the boundary; you will test list items an
 
 **Report scope, then proceed (no gate).** This skill runs autonomously after the initial request: it does not stop for
 confirmation. State to the user, in a few lines: the behavior or feature to be built, **whether this is net-new behavior
-or a fix to existing broken behavior** (a reported bug, a failing case, a fix being driven back in after `/diagnosing-bugs`,
+or a fix to existing broken behavior** (a reported bug, a failing case, a fix being driven back in after an investigation,
 or code that already exhibits the error — recognize the fix case from those signals, not only from the word "bug"), the
 scope boundary you just recorded, the resolved test/lint/build commands, the standards and ADRs found (or that none
 were), the current branch, and that the skill will now write code in a red-green-refactor loop. If `current branch` from
