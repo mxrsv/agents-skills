@@ -2,7 +2,7 @@
 """Tests for disk-guard.py on throwaway repos; DISK_GUARD_ROOT keeps it away from the real home folder.
 
 Every test holds an idle worktree "control" that must be cleaned, so a guard that does nothing cannot pass."""
-import importlib.util, json, os, re, shutil, subprocess, tempfile, threading, time, unittest
+import importlib.util, json, os, re, shutil, signal, subprocess, tempfile, threading, time, unittest
 from concurrent.futures import ThreadPoolExecutor
 
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "disk-guard.py")
@@ -64,7 +64,7 @@ class Case(unittest.TestCase):
         return os.path.exists(os.path.join(*p))
 
     def cleans_only_control(self, *kept, **env):
-        self.guard("clean", "--all", **env)
+        self.guard("clean", "--all", "--owner-said-yes", **env)
         self.assertFalse(self.has(self.control, "node_modules"), "control was not cleaned")
         for k in kept:
             self.assertTrue(self.has(k), k)
@@ -146,13 +146,14 @@ class Case(unittest.TestCase):
     def test_every_way_a_process_uses_a_worktree(self):
         t = [self.tree(n) for n in ("cwd", "arg", "Case", "việt")]
         self.age()
-        ps = [subprocess.Popen(["sleep", "60"], cwd=t[0] + "/src"), subprocess.Popen(["sh", "-c", "sleep 60; :", "--root", t[1]]),
-              subprocess.Popen(["sh", "-c", "sleep 60; :", t[2].lower() + "/src"]), subprocess.Popen(["sleep", "60"], cwd=t[3])]
+        ps = [subprocess.Popen(c, cwd=d, start_new_session=True) for c, d in (
+            (["sleep", "60"], t[0] + "/src"), (["sh", "-c", "sleep 60; :", "--root", t[1]], "/"),
+            (["sh", "-c", "sleep 60; :", t[2].lower() + "/src"], "/"), (["sleep", "60"], t[3]))]
         try:
             self.cleans_only_control(*[p + "/node_modules" for p in t], LC_ALL="C")
         finally:
             for p in ps:
-                p.kill()
+                os.killpg(p.pid, signal.SIGKILL)
                 p.wait()
 
     def test_a_process_that_arrives_during_the_removal_gets_its_folder_back(self):
@@ -164,7 +165,7 @@ class Case(unittest.TestCase):
         self.assertTrue(self.has(self.control, "node_modules/m/lib/i.js"))
         g.in_use, g.open_paths = real, lambda: (_ for _ in ()).throw(RuntimeError("lsof said nothing"))
         with self.assertRaises(RuntimeError):
-            g.remove(self.control, self.control + "/node_modules", 1)
+            g.remove(self.control, [self.control + "/node_modules"])
         self.assertTrue(self.has(self.control, "node_modules/m/lib/i.js"))
 
     def test_no_answer_from_lsof_stops_everything(self):
@@ -216,9 +217,132 @@ class Case(unittest.TestCase):
         self.write(self.root + "/free", "61")
         self.guard("clean")
         self.assertTrue(self.has(node))
+        os.unlink(self.root + "/.disk-guard/approved")
+        self.assertIn("not approved", self.guard("clean", "--all", code=1))
+        self.assertTrue(self.has(node))
+        self.write(self.root + "/.disk-guard/approved")
         self.write(self.root + "/free", "30")
         self.guard("check")
         self.assertFalse(self.has(node))
+
+    def log(self):
+        with open(self.root + "/scripts/logs/disk-guard.log") as f:
+            return f.read()
+
+    def test_a_failed_clean_is_told_even_after_an_alert(self):
+        self.write(self.root + "/free", "30")
+        self.write(self.root + "/.disk-guard/approved")
+        self.guard("alert")
+        self.write(self.root + "/bin/git", "#!/bin/sh\nexit 1\n")
+        os.chmod(self.root + "/bin/git", 0o755)
+        self.guard("check", PATH=self.root + "/bin:/usr/bin:/bin")
+        self.assertIn("TOLD OWNER: Khong don duoc", self.log())
+        self.assertTrue(self.has(self.control, "node_modules"))
+
+    def test_files_no_tool_makes_keep_the_folder(self):
+        a, b, c = self.tree("a"), self.tree("b"), self.tree("c")
+        for t, f in ((a, "target/release/deploy/x-keypair.json"), (b, "target/notes/findings.md"), (c, ".build/hand.png")):
+            self.write(t + "/target/CACHEDIR.TAG")
+            self.write(t + "/.build/build.db")
+            self.write(t + "/" + f)
+        self.write(self.control + "/target/CACHEDIR.TAG")
+        self.write(self.control + "/target/aarch64-apple-darwin/release/x")
+        self.age()
+        self.cleans_only_control(a + "/target/release/deploy/x-keypair.json", b + "/target/notes/findings.md", c + "/.build/hand.png")
+        self.assertFalse(self.has(self.control, "target"))
+
+    def test_a_worktree_in_an_unmarked_build_folder_keeps_the_outer_one(self):
+        o = self.tree("o")
+        self.git("worktree", "add", "-q", "-b", "deep", o + "/target/deep")
+        self.age()
+        self.write(o + "/target/deep/src/a.js", "today")
+        self.cleans_only_control(o + "/node_modules/m/lib/i.js")
+
+    def test_leftovers_and_a_worktree_that_cannot_be_cleaned(self):
+        t, bad = self.tree("t"), self.tree("bad")
+        aside = "/.git/worktrees/%s/disk-guard-aside-1"
+        os.rename(t + "/node_modules", self.repo + aside % "t")
+        self.write(self.repo + aside % "bad" + "/stuck")
+        self.age()
+        subprocess.run(["chflags", "uchg", self.repo + aside % "bad" + "/stuck"], check=True)
+        try:
+            self.cleans_only_control()
+        finally:
+            subprocess.run(["chflags", "nouchg", self.repo + aside % "bad" + "/stuck"], check=True)
+        self.assertFalse(self.has(self.repo + aside % "t"))
+        self.assertIn("ERROR leftover", self.log())
+
+    def test_all_folders_of_a_worktree_come_back_together(self):
+        self.modules(self.control + "/web")
+        self.write(self.control + "/web/package.json")
+        self.age()
+        g = self.module()
+        real, seen = g.in_use, []
+        def arrives(tree, opened, aside=()):
+            if aside:
+                seen.append([self.has(self.control, p) for p in ("node_modules", "web/node_modules")] + [len(aside)])
+                self.write(self.control + "/node_modules/new")
+            return bool(aside) or real(tree, opened)
+        g.in_use = arrives
+        g.clean(True)
+        self.assertEqual(seen, [[False, False, 2]])
+        self.assertTrue(self.has(self.control, "web/node_modules/m/lib/i.js"))
+        self.assertIn("LOST", self.log())
+
+    def test_someone_who_comes_back_after_the_survey(self):
+        self.age()
+        g = self.module()
+        real = g.survey
+        def then_edit():
+            found = real()
+            self.write(self.control + "/src/new.js")
+            return found
+        g.survey = then_edit
+        self.assertEqual(g.clean(True), 0)
+        self.assertTrue(self.has(self.control, "node_modules"))
+
+    def test_two_cleans_at_once(self):
+        self.age()
+        g = self.module()
+        os.makedirs(g.HOME)
+        with open(g.HOME + "/lock", "w") as f:
+            g.fcntl.flock(f, g.fcntl.LOCK_EX)
+            self.guard("clean", "--all", "--owner-said-yes")
+            self.assertTrue(self.has(self.control, "node_modules"))
+
+    def test_links_with_any_name_and_shared_files(self):
+        a, b, c, d = (self.tree(n) for n in "abcd")
+        self.write(self.root + "/scratch/x/f")
+        os.symlink(a + "/node_modules", self.root + "/scratch/x/deps")
+        os.symlink(b + "/node_modules/.bin/tool", self.repo + "/src/lint")
+        os.symlink(c, self.root + "/scratch/x/wt")
+        os.symlink(d + "/node_modules/m", self.control + "/src/m")
+        shared = self.repo + "/shared"
+        self.write(shared)
+        os.makedirs(self.control + "/node_modules/ro")
+        os.link(shared, self.control + "/node_modules/ro/f")
+        self.age()
+        os.chmod(shared, 0o444)
+        os.chmod(self.control + "/node_modules/ro", 0o500)
+        self.cleans_only_control(*[t + "/node_modules/m/lib/i.js" for t in (a, b, c, d)])
+        self.assertEqual(os.stat(shared).st_mode & 0o777, 0o444)
+
+    def test_bare_repos_scratch_links_and_damaged_records(self):
+        bare = self.root + "/Projects/b"
+        os.makedirs(bare)
+        self.git("clone", "-q", "--bare", self.repo, bare + "/.git")
+        self.git("worktree", "add", "-q", bare + "/main", "main", cwd=bare + "/.git")
+        self.modules(bare + "/main")
+        os.makedirs(self.root + "/elsewhere")
+        os.symlink(self.root + "/elsewhere", self.root + "/scratch")
+        s = self.tree("s", self.root + "/elsewhere")
+        self.age()
+        self.cleans_only_control(bare + "/main/node_modules", s + "/node_modules")
+        self.modules(self.control)
+        self.age()
+        self.write(self.root + "/.load-guard/state.json", "{")
+        self.guard("clean", "--all", "--owner-said-yes")
+        self.assertTrue(self.has(self.control, "node_modules"))
 
 
 if __name__ == "__main__":
