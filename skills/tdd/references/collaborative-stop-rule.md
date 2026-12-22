@@ -2,45 +2,16 @@
 
 ## Contents
 
-- Who reads this
-- Detecting the flag
 - What a stop presents
 - Asking before building, and when
 - Recording what the person says
 - Acting on the answer
 - Pace
 
-This rule defines what happens when a skill running collaboratively reaches a unit boundary: how it knows to stop, what
-it presents when it stops, and what it does with the answer. It exists so a stop means the same thing whichever skill
-performed it.
-
-Six places need to agree on that answer. `pairing` drives the loop, and `tdd`, `refactor`, `design-an-api`,
-`iterative-plan-review`, and `plan-implementation` each stop at a boundary they already have. Without one shared
-definition, each would describe stopping in its own words and a person would meet six slightly different experiences.
-Every vendored copy of this file is byte-identical to the canonical `han-core/references/collaborative-stop-rule.md`.
-
-## Who reads this
-
-Two kinds of reader, needing different parts.
-
-**A skill that gains the collaborative flag** reads "Detecting the flag" and "What a stop presents." Those two sections
-are the whole contract for a backing skill. Nothing else here is required reading to add the flag correctly.
-
-**The skill driving the loop** reads all of it, because it also owns the plan, the record, and the sorting of work that
-has no backing skill at all.
-
-## Detecting the flag
-
-The collaborative flag arrives as a named argument on the invocation, never as a caller's identity. A skill supporting
-it declares the argument in frontmatter and branches on its value at the boundary the skill already has.
-
-Never make a skill test which skill invoked it. A skill that names its caller breaks when the caller is renamed, and it
-cannot be driven collaboratively by anything else later. The argument form carries the same information without the
-coupling.
-
-Never let the flag change anything except what happens at an existing boundary. It adds no new boundary, skips no step,
-and relaxes no gate the skill already enforces. An invocation without the flag behaves exactly as it does today, which
-is what makes the flag safe to add to a skill people already rely on.
+This rule defines what `tdd` does at the end of a behavior when the person asked to review each one as it lands: what it
+presents when it stops, and what it does with the answer. That request, described under "Running collaboratively" in
+`SKILL.md`, turns the rule on. It changes only what happens at that boundary: it adds no new boundary, skips no step,
+and relaxes no gate.
 
 ## What a stop presents
 
