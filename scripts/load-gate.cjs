@@ -1,22 +1,37 @@
-// Preloaded into every node process an agent starts (NODE_OPTIONS=--require). Test runs wait here, before
+// Loaded into every node process an agent starts, through ~/.load-guard/gate.cjs (a stub outside this repo, so a
+// branch without this file cannot break node; load-guard.py keeps the stub in place). Test runs wait here, before
 // they begin, until load-guard.py says the Mac has memory for them. Everything else passes straight through.
 // Any problem in the gate lets the test run: a broken gate must never look like a broken test.
-// Never move or delete this file while NODE_OPTIONS names it: node refuses to start without it.
 try {
   const [, script = "", ...args] = process.argv;
   const name = script.split("/").pop();
-  const isTest =
-    (/^vitest(\.mjs)?$/.test(name) && args.some((a) => a === "run" || a === "--run")) ||
-    (/^(playwright|cli\.js)$/.test(name) && /playwright/.test(script) && args[0] === "test") ||
-    /^jest(\.js)?$/.test(name);
-  if (isTest && !process.env.LOAD_GATE_HELD && require("worker_threads").isMainThread) {
-    const guard = require("path").join(__dirname, "load-guard.py");
+  const has = (...flags) => args.some((a) => flags.includes(a));
+  const info = has("--help", "-h", "--version", "-v", "--list", "--listTests", "--showConfig", "--init", "--ui");
+  const watching = has("--watch", "-w", "--watchAll", "--watch=true", "--watchAll=true");
+  let tool = "";
+  if (/^vitest(\.mjs)?$/.test(name)) {
+    const other = /^(watch|dev|list|init|bench|typecheck)$/.test(args[0] || "");
+    const run = has("run", "--run", "--watch=false") || !process.stdout.isTTY; // without a terminal vitest runs once
+    if (!other && !watching && run) tool = "vitest";
+  } else if (/^(playwright|cli\.js)$/.test(name) && /playwright/.test(script)) {
+    if (args[0] === "test") tool = "playwright";
+  } else if (/^jest(\.js)?$/.test(name) && !watching) tool = "jest";
+
+  if (tool && !info && !process.env.LOAD_GATE_HELD && require("worker_threads").isMainThread) {
+    const path = require("path");
+    const home = process.env.LOAD_GUARD_HOME || path.join(require("os").homedir(), ".load-guard");
     const { status } = require("child_process").spawnSync(
       "/usr/bin/python3",
-      [guard, "admit", String(process.pid), name, ...args],
-      { stdio: ["ignore", "ignore", "inherit"] },
+      [path.join(__dirname, "load-guard.py"), "admit", String(process.pid), tool, ...args],
+      { stdio: ["ignore", "ignore", "inherit"], timeout: ((+process.env.LOAD_GATE_WAIT || 90) + 60) * 1000, killSignal: "SIGKILL" },
     );
     process.env.LOAD_GATE_HELD = "1";
     if (status === 75) process.exit(75);
+    // A short run that passed really is small; one that broke early says nothing about its size.
+    process.on("exit", (code) => {
+      try {
+        if (code === 0) require("fs").writeFileSync(path.join(home, "passed", String(process.pid)), "");
+      } catch {}
+    });
   }
 } catch {}

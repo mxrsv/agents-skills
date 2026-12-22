@@ -9,10 +9,11 @@
 
 A run fits when, with every run of the last two minutes at its full expected size, RESERVE_MB stays free for the owner's apps
 and all runs together stay under BUDGET_MB. A run with nothing else running always starts. High CPU never makes
-a run wait; it is only logged. Expected size = the largest of its last five runs, or a default the first time.
+a run wait; it is only logged. Expected size = the largest of its last five runs; the first time, a default, or
+the largest of other runs with the same repo, tool and config once three of them are known.
 LOAD_GATE_WAIT=<seconds> waits longer than the default 90. Not covered: bun test, cargo, swift, ffmpeg.
 """
-import ctypes, fcntl, json, os, re, signal, subprocess, sys, time
+import calendar, ctypes, fcntl, json, os, re, signal, subprocess, sys, time
 
 E = os.environ.get
 HOME = E("LOAD_GUARD_HOME", os.path.expanduser("~/.load-guard"))
@@ -21,23 +22,31 @@ ONLY = E("LOAD_GUARD_ONLY", "")  # tests of this script: see only commands conta
 RESERVE_MB = 3072
 BUDGET_MB = int(E("LOAD_GUARD_BUDGET_MB", 12288))
 STOP_MB = int(E("LOAD_GUARD_STOP_MB", 14336))  # above the budget, so the gate and the stop never fight
-DEFAULT_MB = {"browser": 7000, "node": 3000}  # largest seen 2026-12-22: 6.8 GB browser, 3.2 GB one unit file
+DEFAULT_MB = {"browser": 9000, "playwright": 2500, "node": 3000}  # largest seen 2026-12-22: 9.0, 2.4 and, for one unit file, 3.2 GB
 RAMP_S = float(E("LOAD_GUARD_RAMP_S", 120))  # the browser runs of 2026-12-22 were at full size within 100 s
 INTERVAL = float(E("LOAD_GUARD_INTERVAL", 3))
+# Finds runs that began where the gate is not installed; load-gate.cjs decides about the rest.
 RUN = re.compile(r"^(?:\S*/)?node (?:-\S+ )*\S*/(?:vitest(?:\.mjs)?(?: \S+)*? (?:--)?run"
-                 r"|playwright(?:/cli\.js)? test|jest(?:\.js)?)(?: |$)")
+                 r"|(?:playwright|playwright\S*/cli\.js) test|jest(?:\.js)?)(?: |$)(?!.*--(?:help|version|list|listTests|showConfig|init|ui)\b)")
+STUB = 'try { require(%s) } catch {}\n' % json.dumps(os.path.join(os.path.dirname(os.path.abspath(__file__)), "load-gate.cjs"))
+LOCK_S = float(E("LOAD_GUARD_LOCK_S", 10))
+SMALL_MB = 300  # stopping a smaller run frees nothing worth a stopped test
 libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
 
 
-def out(*cmd):
-    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30).stdout.decode("utf-8", "replace")
+def out(*cmd, timeout=30):
+    env = dict(os.environ, TZ="UTC", LC_ALL="C")  # ps prints start times in the caller's zone and language otherwise
+    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, env=env).stdout.decode("utf-8", "replace")
 
 
 def log(text):
-    if os.path.exists(LOG) and os.path.getsize(LOG) > 2000000:
-        os.replace(LOG, LOG + ".old")
-    with open(LOG, "a") as f:
-        f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + text + "\n")
+    try:
+        if os.path.exists(LOG) and os.path.getsize(LOG) > 2000000:
+            os.replace(LOG, LOG + ".old")
+        with open(LOG, "a") as f:
+            f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + text + "\n")
+    except OSError:
+        pass  # another process rotated it, or the disk is full: never a reason to fail
 
 
 def footprint(pid):
@@ -58,10 +67,10 @@ def available():
 
 def processes():
     found = {}
-    for line in out("/bin/ps", "-Awwxo", "pid=,ppid=,uid=,nice=,lstart=,command=").splitlines():
-        p = line.split(None, 9)
-        if len(p) == 10 and int(p[2]) == os.getuid():
-            found[int(p[0])] = {"ppid": int(p[1]), "nice": int(p[3]), "start": " ".join(p[4:9]), "cmd": p[9]}
+    for line in out("/bin/ps", "-Awwxo", "pid=,ppid=,uid=,nice=,stat=,lstart=,command=").splitlines():
+        p = line.split(None, 10)
+        if len(p) == 11 and int(p[2]) == os.getuid() and "Z" not in p[4]:  # Z: finished, its parent has not looked yet
+            found[int(p[0])] = {"ppid": int(p[1]), "nice": int(p[3]), "start": " ".join(p[5:10]), "cmd": p[10]}
     return found
 
 
@@ -73,39 +82,69 @@ def tree(procs, root):
 
 
 class State:
-    """state.json under a lock: runs (admitted), waiting, sizes (last five peaks per kind of run)."""
+    """state.json under a lock: runs (admitted), waiting, sizes (last five peaks per kind of run), used (folder: when).
+
+    must=False goes on without the lock when its holder hangs, and then saves nothing."""
+
+    def __init__(self, must=True):
+        self.must = must
 
     def __enter__(self):
-        os.makedirs(HOME, exist_ok=True)
-        self.lock = open(HOME + "/lock", "w")
-        fcntl.flock(self.lock, fcntl.LOCK_EX)
+        os.makedirs(HOME + "/passed", exist_ok=True)
+        self.lock, until, self.held = open(HOME + "/lock", "w"), time.time() + LOCK_S, False
+        while not self.held:
+            try:
+                fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.held = True
+            except BlockingIOError:
+                if time.time() > until:
+                    if self.must:
+                        raise TimeoutError("another process holds the lock")
+                    break
+                time.sleep(0.05)
         try:
             with open(HOME + "/state.json") as f:
                 self.d = json.load(f)
-        except (OSError, ValueError):
+            assert all(isinstance(self.d.get(k, {}), dict) for k in ("runs", "waiting", "sizes", "used"))
+        except (OSError, ValueError, AssertionError, AttributeError):
             self.d = {}
-        for k in ("runs", "waiting", "sizes"):
+        for k in ("runs", "waiting", "sizes", "used"):
             self.d.setdefault(k, {})
+        self.d["used"] = {k: t for k, t in self.d["used"].items() if time.time() - t < 14 * 86400}
+        self.d["sizes"] = {k: v for k, v in self.d["sizes"].items() if "||" in k}
+        for k, field in (("runs", "admitted"), ("waiting", "admit")):  # skip what an older version of this file wrote
+            self.d[k] = {p: v for p, v in self.d[k].items() if isinstance(v, dict) and field in v}
         self.procs = processes()
         live = lambda pid, v: self.procs.get(int(pid), {}).get("start") == v["start"]
         for pid, v in list(self.d["runs"].items()):
             if not live(pid, v):  # finished: remember its size for next time
-                sizes, peak = self.d["sizes"].get(v["key"], []), round(v["peak"]) or 500
-                if not (age(v) < 15 and sizes and peak < max(sizes)):  # broke early: says nothing about its full size
-                    self.d["sizes"][v["key"]] = (sizes + [peak])[-5:]
+                sizes, lived = self.d["sizes"].get(v["key"], []), time.time() - v["admitted"]
+                passed = os.path.exists(HOME + "/passed/" + pid)
+                if v["peak"] and (passed or lived >= 15) or passed and lived < 10:  # over before anyone measured: small
+                    self.d["sizes"][v["key"]] = (sizes + [round(v["peak"]) or 500])[-5:]
+                if passed and self.held:
+                    os.unlink(HOME + "/passed/" + pid)
                 del self.d["runs"][pid]
-        self.d["waiting"] = {p: v for p, v in self.d["waiting"].items() if live(p, v)}
+        # A waiting entry counts only while its admit process works on it.
+        self.d["waiting"] = {p: v for p, v in self.d["waiting"].items() if live(p, v) and " admit " in self.procs.get(v["admit"], {}).get("cmd", "")}
         return self
 
     def __exit__(self, *_):
-        with open(HOME + "/state.new", "w") as f:
-            json.dump(self.d, f)
-        os.replace(HOME + "/state.new", HOME + "/state.json")
+        try:
+            if self.held:
+                with open(HOME + "/state.new", "w") as f:
+                    json.dump(self.d, f)
+                os.replace(HOME + "/state.new", HOME + "/state.json")
+        except OSError as e:
+            log("ERROR cannot save state: %s" % e)
         self.lock.close()
 
     def need(self, key, kind):
         sizes = self.d["sizes"].get(key)
-        return max(300, round(max(sizes) * 1.1)) if sizes else DEFAULT_MB[kind]
+        if sizes:
+            return max(300, round(max(sizes) * 1.1))
+        family = [max(v) * 1.1 for k, v in self.d["sizes"].items() if k.startswith(key.split("||")[0] + "||")]
+        return round(max(family + ([DEFAULT_MB[kind]] if len(family) < 3 else [300])))
 
     def active(self):
         """Every test run that has begun, also one started where the gate is not installed: pid -> size now, full size."""
@@ -118,16 +157,34 @@ class State:
             if r in nested or (not known and age(self.procs[r]) < 3):  # so young that it is still reaching the gate
                 continue
             now = sum(footprint(p) for p in t)
-            kind = "browser" if "browser" in self.procs[r]["cmd"] or "playwright" in self.procs[r]["cmd"] else "node"
-            expected = known["need"] if known else DEFAULT_MB[kind]
-            if age(self.procs[r]) > RAMP_S:  # has had time to grow: what it uses now, plus some room
+            begun = known["admitted"] if known else time.time() - age(self.procs[r])  # time spent waiting is no time to grow
+            expected = known["need"] if known else DEFAULT_MB[kind_of(self.procs[r]["cmd"])]
+            if time.time() - begun > RAMP_S:  # has had time to grow: what it uses now, plus some room
                 expected = now * 1.2
-            found[r] = {"tree": t, "now": now, "full": max(now, expected)}
+            found[r] = {"tree": t, "now": now, "full": max(now, expected), "begun": begun}
         return found
 
 
 def age(proc):
-    return time.time() - time.mktime(time.strptime(proc["start"]))
+    return time.time() - calendar.timegm(time.strptime(proc["start"]))
+
+
+def kind_of(command):
+    return "playwright" if "playwright" in command else "browser" if "browser" in command else "node"
+
+
+def repo_of(folder):
+    """Main checkout plus the folder inside it, so that all worktrees of a repo share what was learned."""
+    top = folder
+    while not os.path.exists(top + "/.git"):
+        top = os.path.dirname(top)
+        if top == "/":
+            return folder
+    main = top
+    if os.path.isfile(top + "/.git"):
+        with open(top + "/.git") as f:
+            main = f.read().split("gitdir:")[-1].strip().split("/.git/worktrees/")[0]
+    return main + ":" + folder[len(top):]
 
 
 def fits(need, active, free):
@@ -138,8 +195,9 @@ def fits(need, active, free):
 
 
 def admit(pid, tool, args):
-    kind = "browser" if "playwright" in tool or any("browser" in a for a in args) else "node"
-    key = "|".join(["/".join(os.getcwd().split("/")[-2:]), tool, *args])[:600]
+    kind = kind_of(" ".join([tool, *args]))
+    config = next((b if a in ("--config", "-c") else a.split("=", 1)[1] for a, b in zip(args, args[1:] + [""]) if re.match(r"(?:--config|-c)(?:=|$)", a)), "")
+    key = "|".join([repo_of(os.getcwd()), tool, config, "", *args])[:900]  # up to "||": the family
     limit, begun, told = float(E("LOAD_GATE_WAIT", 90)), time.time(), False
     say = lambda text: (sys.stderr.write(text + "\n"), sys.stderr.flush())
     while os.getppid() == pid:  # the test process was stopped while it waited: leave too
@@ -152,7 +210,10 @@ def admit(pid, tool, args):
             older = [w for p, w in s.d["waiting"].items() if int(p) != pid and w["since"] < begun]
             if fits(need, active, free) and not any(fits(w["need"], active, free) for w in older):
                 s.d["waiting"].pop(str(pid), None)
-                s.d["runs"][str(pid)] = {"start": me["start"], "key": key, "need": need, "peak": 0}
+                s.d["runs"][str(pid)] = {"start": me["start"], "key": key, "need": need, "peak": 0, "admitted": time.time()}
+                if os.path.exists(HOME + "/passed/" + str(pid)):  # left by an old process with this number
+                    os.unlink(HOME + "/passed/" + str(pid))
+                s.d["used"][os.getcwd()] = time.time()  # disk-guard.py reads this
                 if told:
                     log("GO pid %d after %ds, expects %d MB" % (pid, time.time() - begun, need))
                     say("[load-gate] memory is free again, starting.")
@@ -165,7 +226,7 @@ def admit(pid, tool, args):
                     "failure and not a pass. Run it again later, one run at a time, or let it queue in the background: "
                     "LOAD_GATE_WAIT=1500 <the same command>" % waited)
                 return 75
-            s.d["waiting"][str(pid)] = {"start": me["start"], "since": begun, "need": need}
+            s.d["waiting"][str(pid)] = {"start": me["start"], "since": begun, "need": need, "admit": os.getpid()}
         if not told:
             told = True
             log("WAIT pid %d, expects %d MB, %d MB available, %d runs active: %s" % (pid, need, free, len(active), key[:200]))
@@ -185,12 +246,15 @@ def look_at_disk():
 
 
 def output_file(pid):
-    fields = out("/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "1", "-Ftn").splitlines()
+    fields = out("/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "1", "-Ftn", timeout=3).splitlines()
     return next((f[1:] for f in fields if f[0] == "n"), None) if "tREG" in fields else None
 
 
 def stop(root, run, procs, total):
-    path = output_file(root)
+    try:
+        path = output_file(root)
+    except (OSError, subprocess.TimeoutExpired):
+        path = None
     for sig in (signal.SIGTERM, signal.SIGKILL):
         now = processes()
         for pid in run["tree"]:
@@ -211,7 +275,8 @@ def stop(root, run, procs, total):
 
 
 def check(said):
-    with State() as s:
+    keep_stub()
+    with State(must=False) as s:
         active, procs = s.active(), s.procs
         for r, a in active.items():
             if str(r) in s.d["runs"]:
@@ -228,14 +293,31 @@ def check(said):
         said["cpu"] = time.time()
         log("CPU load %.0f on %d cores with %d test runs, %d MB available" % (load, os.cpu_count(), len(active), available()))
     total = left = sum(a["now"] for a in active.values())
-    for root in sorted(active, key=lambda r: (age(procs[r]), -r))[:-1]:  # newest first, never the oldest
-        if left <= STOP_MB:
+    order = sorted(active, key=lambda r: (active[r]["begun"], r), reverse=True)
+    oldest = active[order[-1]]["now"] if order else 0
+    limit = STOP_MB if oldest <= STOP_MB else oldest + 1024  # over it alone: little runs beside it are not the problem
+    for root in [r for r in order[:-1] if active[r]["now"] >= SMALL_MB]:  # newest first, never the oldest
+        if left <= limit:
             break
         stop(root, active[root], procs, total)
         left -= active[root]["now"]
 
 
+def keep_stub():
+    path = HOME + "/gate.cjs"
+    try:
+        with open(path) as f:
+            if f.read() == STUB:
+                return
+    except OSError:
+        pass
+    with open(path + ".new", "w") as f:
+        f.write(STUB)
+    os.replace(path + ".new", path)
+
+
 def watch():
+    os.makedirs(HOME, exist_ok=True)
     log("started: budget %d MB, stop at %d MB, every %gs" % (BUDGET_MB, STOP_MB, INTERVAL))
     said = {}
     while True:
