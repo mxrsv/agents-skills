@@ -211,6 +211,7 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 | Skill                                                                | Description                                       |
 | -------------------------------------------------------------------- | ------------------------------------------------- |
 | [`diagnosing-bugs`](skills/diagnosing-bugs/SKILL.md)                 | Hard bugs and performance regressions             |
+| [`tdd`](skills/tdd/SKILL.md) | Write code test-first: one behavior at a time, red-green-refactor, no production code before an observed failure |
 | [`mock-review`](skills/mock-review/SKILL.md) | Independent review of an HTML mock before code: jobs, flow, bad-data states, reuse, owner decisions |
 | [`build-review`](skills/build-review/SKILL.md) | A fresh read-only agent tries to break a built feature along real code paths; report-only when the owner asks by hand |
 | [`detail-review`](skills/detail-review/SKILL.md) | Deep read-only post-build detail audit (1 fresh `read-only-reviewer` for a single UI surface, seeded parallel slices for multi-file code/copy/links; `layout-check.mjs` + probes + crops within the owner's capture limits, 3 action buckets + Not verified) |
@@ -242,6 +243,7 @@ Installed under `~/.agents/skills` and symlinked into Claude Code / Codex. The C
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | [`diagnosing-bugs`](skills/diagnosing-bugs/SKILL.md)             | [mattpocock/skills](https://github.com/mattpocock/skills)                                       |
 | [`grilling`](skills/grilling/SKILL.md) | [mattpocock/skills](https://github.com/mattpocock/skills) |
+| [`tdd`](skills/tdd/SKILL.md) | [testdouble/han](https://github.com/testdouble/han) (MIT, © 2026 Test Double, Inc.), at `46e5499`; made standalone: plugin config removed, shared references bundled |
 | [`kyant-intent`](skills/kyant-intent/SKILL.md)                   | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, © 2025 Addy Osmani) |
 
 ## Rules & templates
