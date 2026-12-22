@@ -72,6 +72,13 @@ class Case(unittest.TestCase):
         self.assertLess(rc[1], ra[2])
         self.assertGreaterEqual(rb[1], ra[2])
 
+    def test_a_run_past_its_start_holds_only_what_it_uses(self):
+        a = self.start("run", "browser", "a", SECS="9")
+        time.sleep(4)
+        rb = self.finish(self.start("run", "browser", "b", LOAD_GUARD_RAMP_S="2"))
+        self.assertEqual(rb[0], 0)
+        self.assertLess(rb[1], self.finish(a)[2])
+
     def test_low_memory_makes_a_small_run_wait_but_never_the_only_one(self):
         a = self.start("run", "a", SECS="4", LOAD_GUARD_AVAILABLE_MB="500")
         time.sleep(1.5)

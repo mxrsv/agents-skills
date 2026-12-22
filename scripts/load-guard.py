@@ -7,7 +7,7 @@
                                                priority, and stops the newest run when the gate was not enough
   load-guard.py status                         what is running, what is waiting, memory left
 
-A run fits when, with every admitted run at its full expected size, RESERVE_MB stays free for the owner's apps
+A run fits when, with every run of the last two minutes at its full expected size, RESERVE_MB stays free for the owner's apps
 and all runs together stay under BUDGET_MB. A run with nothing else running always starts. High CPU never makes
 a run wait; it is only logged. Expected size = the largest of its last five runs, or a default the first time.
 LOAD_GATE_WAIT=<seconds> waits longer than the default 90. Not covered: bun test, cargo, swift, ffmpeg.
@@ -22,6 +22,7 @@ RESERVE_MB = 3072
 BUDGET_MB = int(E("LOAD_GUARD_BUDGET_MB", 12288))
 STOP_MB = int(E("LOAD_GUARD_STOP_MB", 14336))  # above the budget, so the gate and the stop never fight
 DEFAULT_MB = {"browser": 7000, "node": 3000}  # largest seen 2026-12-22: 6.8 GB browser, 3.2 GB one unit file
+RAMP_S = float(E("LOAD_GUARD_RAMP_S", 120))  # the browser runs of 2026-12-22 were at full size within 100 s
 INTERVAL = float(E("LOAD_GUARD_INTERVAL", 3))
 RUN = re.compile(r"^(?:\S*/)?node (?:-\S+ )*\S*/(?:vitest(?:\.mjs)?(?: \S+)*? (?:--)?run"
                  r"|playwright(?:/cli\.js)? test|jest(?:\.js)?)(?: |$)")
@@ -118,7 +119,10 @@ class State:
                 continue
             now = sum(footprint(p) for p in t)
             kind = "browser" if "browser" in self.procs[r]["cmd"] or "playwright" in self.procs[r]["cmd"] else "node"
-            found[r] = {"tree": t, "now": now, "full": max(now, known["need"] if known else DEFAULT_MB[kind])}
+            expected = known["need"] if known else DEFAULT_MB[kind]
+            if age(self.procs[r]) > RAMP_S:  # has had time to grow: what it uses now, plus some room
+                expected = now * 1.2
+            found[r] = {"tree": t, "now": now, "full": max(now, expected)}
         return found
 
 
