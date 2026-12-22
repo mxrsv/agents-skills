@@ -1,0 +1,210 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#   "markdown-it-py[linkify]==4.4.0",
+#   "mdit-py-plugins==0.8.0",
+#   "pygments==2.21.0",
+# ]
+# ///
+"""Turn Markdown files into styled, self-contained reading pages and open them in the browser.
+
+Usage: md-read [--no-open] <file.md> [...]
+
+Pages go to ~/.cache/md-read (override: MD_READ_OUT), never next to the source. The text is unchanged.
+markdown-it-py, not Python-Markdown: the latter needs 4-space nesting and a blank line before a list,
+so GitHub-style files collapse into one paragraph (measured 2026-12-22).
+"""
+import argparse
+import hashlib
+import html
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import quote, unquote
+
+from markdown_it import MarkdownIt
+from mdit_py_plugins.anchors import anchors_plugin
+from mdit_py_plugins.front_matter import front_matter_plugin
+from pygments import highlight as pygmentize
+from pygments.formatters import HtmlFormatter
+from pygments.lexers import get_lexer_by_name
+from pygments.util import ClassNotFound
+
+ALERTS = {"NOTE": "Ghi chú", "TIP": "Mẹo", "IMPORTANT": "Quan trọng", "WARNING": "Cảnh báo", "CAUTION": "Nguy hiểm"}
+VIETNAMESE = re.compile(r"[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", re.I)
+
+CSS = """
+:root { color-scheme: light dark; --bg:#f6f6f4; --card:#fff; --ink:#1d1d1f; --ink2:#55555c; --ink3:#6b6b72;
+  --line:#e4e4e0; --accent:#2f6fdf; --code:#f0f0ec; --note:#24529f; --tip:#1f6b3a; --warn:#9a4b00; --bad:#a8231d; }
+@media (prefers-color-scheme: dark) { :root { --bg:#141416; --card:#1d1d20; --ink:#ececef; --ink2:#b0b0b7;
+  --ink3:#96969e; --line:#2e2e33; --accent:#7aa7ff; --code:#26262b; --note:#9dbcff; --tip:#7fd8a0; --warn:#ffb866; --bad:#ff8a80; } }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 20px; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 17px/1.65 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; }
+.page { max-width: 860px; margin: 0 auto; padding: 32px 20px 80px; }
+.path { color: var(--ink3); font-size: 13px; margin: 0 0 12px; overflow-wrap: anywhere; }
+.toc { font-size: 14px; line-height: 1.4; margin: 0 0 16px; }
+.toc summary { cursor: pointer; font-weight: 600; color: var(--ink2); padding: 6px 0; }
+.toc a { display: block; padding: 5px 8px; border-radius: 6px; color: var(--ink2); text-decoration: none; overflow-wrap: anywhere; }
+.toc a:hover { background: var(--code); color: var(--ink); }
+.toc .d1 { padding-left: 20px; } .toc .d2 { padding-left: 32px; }
+main { min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 36px 44px; overflow-wrap: break-word; }
+main > :first-child { margin-top: 0; } main > :last-child { margin-bottom: 0; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.3; margin: 1.7em 0 .5em; }
+h1 { font-size: 30px; letter-spacing: -.01em; } h2 { font-size: 23px; padding-top: .9em; border-top: 1px solid var(--line); }
+h1 + h2 { border-top: 0; padding-top: 0; }
+h3 { font-size: 19px; } h4, h5, h6 { font-size: 17px; }
+p, ul, ol, pre, blockquote, .table { margin: 0 0 16px; }
+ul, ol { padding-left: 26px; } li { margin: 5px 0; } li > ul, li > ol { margin: 5px 0; } li::marker { color: var(--ink3); }
+li.task { list-style: none; } li.task input { margin: 0 8px 0 -22px; }
+a { color: var(--accent); text-underline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+code { font: .87em/1.55 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code); padding: 2px 5px; border-radius: 5px; }
+pre { background: var(--code); border-radius: 8px; padding: 14px 16px; overflow-x: auto; } pre code { padding: 0; background: none; }
+.table { overflow-x: auto; } table { border-collapse: collapse; width: 100%; font-size: 15px; line-height: 1.5; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); min-width: 110px; }
+th { font-size: 13px; color: var(--ink2); background: var(--bg); }
+blockquote { margin-left: 0; padding: 2px 0 2px 16px; border-left: 3px solid var(--line); color: var(--ink2); }
+blockquote > :last-child { margin-bottom: 0; }
+.alert { --c: var(--note); border-color: var(--c); color: var(--ink); } .alert > p:first-child > b { color: var(--c); }
+.alert.tip { --c: var(--tip); } .alert.warning { --c: var(--warn); } .alert.caution { --c: var(--bad); }
+img { max-width: 100%; height: auto; } hr { border: 0; border-top: 1px solid var(--line); margin: 28px 0; }
+.front { font-size: 14px; color: var(--ink2); margin: 0 0 24px; } .front summary { cursor: pointer; } .front pre { white-space: pre-wrap; margin-top: 8px; }
+@media (min-width: 1080px) {
+  .page.has-toc { max-width: 1180px; display: grid; grid-template-columns: 250px minmax(0, 1fr); column-gap: 28px; }
+  .has-toc .path { grid-column: 2; } .has-toc .toc { grid-column: 1; grid-row: 2; }
+  .has-toc main { grid-column: 2; grid-row: 2; }
+  .toc details { position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; }
+}
+@media (max-width: 600px) { body { font-size: 16px; } .page { padding: 20px 12px 48px; } main { padding: 22px 18px; } h1 { font-size: 25px; } }
+@media print { .toc { display: none; } main { border: 0; padding: 0; } }
+"""
+
+
+def token_css(style):
+    rules = HtmlFormatter(style=style).get_style_defs("pre code").splitlines()
+    return "\n".join(r for r in rules if r.startswith("pre code ."))
+
+
+def highlight(code, lang, _attrs):
+    try:
+        return pygmentize(code, get_lexer_by_name(lang, stripnl=False), HtmlFormatter(nowrap=True))
+    except ClassNotFound:
+        return ""  # markdown-it escapes the code itself
+
+
+def absolute(url, base):
+    """Point a relative link at the source folder, because the page lives in the cache."""
+    if not url or url.startswith(("#", "//")) or re.match(r"[a-z][a-z0-9+.-]*:", url, re.I):
+        return url
+    path, mark, anchor = url.partition("#")
+    return "file://" + quote(os.path.normpath(base / unquote(path))) + mark + anchor
+
+
+def adjust(tokens, base):
+    """Fix relative links, mark task items and GitHub alerts, and collect the headings."""
+    headings = []
+    for i, token in enumerate(tokens):
+        if token.type == "html_block":
+            token.content = raw_html(token.content, base)
+        if token.type != "inline":
+            continue
+        for child in token.children:
+            for name in ("href", "src"):
+                if name in child.attrs:
+                    child.attrs[name] = absolute(child.attrs[name], base)
+            if child.type == "html_inline":
+                child.content = raw_html(child.content, base)
+        first = token.children[0] if token.children else None
+        opener = tokens[i - 1]
+        if opener.type == "heading_open":
+            text = "".join(c.content for c in token.children if c.type in ("text", "code_inline"))
+            headings.append((int(opener.tag[1]), opener.attrs.get("id", ""), text))
+        elif first and first.type == "text" and i > 1:
+            task = re.match(r"\[([ xX])\]\s+", first.content)
+            alert = re.fullmatch(r"\[!(\w+)\]\s*", first.content)
+            if task and tokens[i - 2].type == "list_item_open":
+                tokens[i - 2].attrJoin("class", "task")
+                first.content = first.content[task.end():]
+                token.children.insert(0, markup(first, f'<input type="checkbox" disabled{"" if task[1] == " " else " checked"}>'))
+            elif alert and alert[1].upper() in ALERTS and tokens[i - 2].type == "blockquote_open":
+                kind = alert[1].upper()
+                tokens[i - 2].attrJoin("class", f"alert {kind.lower()}")
+                token.children[0] = markup(first, f"<b>{ALERTS[kind]}</b><br>")
+    return headings
+
+
+def markup(like, content):
+    token = like.copy()
+    token.type, token.content = "html_inline", content
+    return token
+
+
+def raw_html(text, base):
+    return re.sub(r"""(\b(?:src|href)\s*=\s*)(["'])(.*?)\2""",
+                  lambda m: m[1] + m[2] + html.escape(absolute(html.unescape(m[3]), base)) + m[2], text, flags=re.I)
+
+
+def contents(headings):
+    if headings and headings[0][0] == 1 and sum(h[0] == 1 for h in headings) == 1:
+        headings = headings[1:]  # the page title is not a section
+    if len(headings) < 3:
+        return ""
+    top = min(h[0] for h in headings)
+    links = "".join(f'<a class="d{level - top}" href="#{html.escape(slug)}">{html.escape(text)}</a>'
+                    for level, slug, text in headings if level - top < 3)
+    return f'<nav class="toc" aria-label="Mục lục"><details open><summary>Mục lục</summary>{links}</details></nav>'
+
+
+def render(text, source):
+    md = MarkdownIt("gfm-like", {"html": True, "linkify": True, "highlight": highlight})
+    md.linkify.set({"fuzzy_link": False, "fuzzy_email": False})  # README.md is a file, not a .md domain
+    md.use(front_matter_plugin).use(anchors_plugin, max_level=6)
+    md.add_render_rule("front_matter", lambda self, t, i, o, e: "<details class=\"front\"><summary>Thông tin đầu file</summary>"
+                       f"<pre><code>{html.escape(t[i].content)}</code></pre></details>")
+    md.add_render_rule("table_open", lambda *a: '<div class="table"><table>\n')
+    md.add_render_rule("table_close", lambda *a: "</table></div>\n")
+    tokens = md.parse(text)
+    headings = adjust(tokens, source.parent)
+    toc = contents(headings)
+    title = next((t for _, _, t in headings), source.name)
+    # No script-src: scripts inside an untrusted Markdown file never run.
+    csp = "default-src 'none'; style-src 'unsafe-inline'; img-src file: data: https:; media-src file: https:; form-action 'none'; base-uri 'none'"
+    return f"""<!doctype html>
+<html lang="{'vi' if len(VIETNAMESE.findall(text)) > len(text) / 100 else 'en'}">
+<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(title)}</title>
+<style>{CSS}{token_css('vs')}
+@media (prefers-color-scheme: dark) {{ {token_css('github-dark')} }}</style></head>
+<body><div class="page{' has-toc' if toc else ''}"><p class="path" lang="en">{html.escape(str(source))}</p>{toc}
+<main>{md.renderer.render(tokens, md.options, {})}</main></div></body></html>
+"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("files", nargs="+", type=Path)
+    parser.add_argument("--no-open", action="store_true", help="only write the pages and print their paths")
+    args = parser.parse_args()
+    missing = [str(f) for f in args.files if not f.is_file()]
+    if missing:
+        sys.exit("md-read: no such file: " + ", ".join(missing))
+    out = Path(os.environ.get("MD_READ_OUT") or Path.home() / ".cache/md-read")
+    out.mkdir(parents=True, exist_ok=True, mode=0o700)
+    pages = []
+    for file in args.files:
+        source = file.resolve()
+        page = out / f"{source.stem}-{hashlib.sha256(str(source).encode()).hexdigest()[:8]}.html"
+        page.write_text(render(source.read_text(encoding="utf-8-sig", errors="replace"), source), encoding="utf-8")
+        pages.append(str(page))
+        print(page)
+    if not args.no_open:
+        sys.exit(subprocess.call(["bash", str(Path(__file__).resolve().parent / "open-in-browser.sh"), *pages]))
+
+
+if __name__ == "__main__":
+    main()
