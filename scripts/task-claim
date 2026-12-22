@@ -1,0 +1,560 @@
+#!/usr/bin/env python3
+"""Claim a Linear issue so two agent threads never work on the same task, and check the board against reality.
+
+  task-claim claim   MXR-51 --agent "Claude Code" [--title "<thread title>"] (--repo owner/name | --no-pr "<why>")
+  task-claim pr      MXR-51 <pull request url>              record a pull request of this task
+  task-claim status  MXR-51
+  task-claim release MXR-51 --note "<where it stopped>"     stopped early: back to Backlog
+  task-claim done    MXR-51 --did "..." --ran "..." --result "..." --left "..." (--pr <url>... | --no-pr "<why>")
+  task-claim check   [MXR-51 ...]                           read-only: compare Linear with threads, PRs and CI
+
+Linear is a coordination record, not proof of execution. `check` never writes, releases or takes over; a source it
+cannot read is reported as UNKNOWN, never as fine or as stopped.
+
+release and done accept --owner-approved "<owner's words>" to act on a claim held by another thread; on done it also
+lets a task close with an unmerged pull request or red CI. claim accepts it when the issue is Doing with no record.
+The holder is the thread id: --thread, else $T3CODE_THREAD_ID, else $CLAUDE_CODE_SESSION_ID, else $CODEX_THREAD_ID.
+
+Exit: 0 yours / closed / board matches · 10 held by another thread · 11 not claimable (closed, or no record)
+      12 done refused: evidence missing or contradicted · 20 check found a mismatch · 21 check could not tell · 1 error.
+For claim, anything but 0 means: do not start the task.
+
+How it locks: round n of an issue has one fixed comment id, derived from (issue, n). Linear refuses a second
+comment with the same id, so of any number of simultaneous claims one wins (20 racers, 11 rounds, 2026-12-22).
+Linear does not document this. A release is a second comment, never a deletion: deleting a claim comment
+frees its id and breaks the lock.
+
+Thread state comes from T3 Code's private database (read-only). It has no published schema, so any surprise in it
+yields UNKNOWN.
+"""
+import argparse, concurrent.futures, datetime, hashlib, json, os, re, sqlite3, subprocess, sys, urllib.error, urllib.request, uuid
+
+API = "https://api.linear.app/graphql"
+CONFLICT = "conflict on insert of Comment"
+HELD, NOT_CLAIMABLE, REFUSED, MISMATCH, UNSURE = 10, 11, 12, 20, 21
+T3_DATA = os.path.expanduser("~/.t3/userdata")
+READ_ONLY = False
+
+
+class Failure(Exception):
+    pass
+
+
+def gql(query, variables):
+    global TOKEN
+    if READ_ONLY and query.lstrip().startswith("mutation"):
+        raise Failure("check tried to write")
+    if not TOKEN:
+        try:
+            out = subprocess.run(["linear", "auth", "token"], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise Failure("cannot run the linear command: %s" % e)
+        TOKEN = out.stdout.strip()
+        if out.returncode or not TOKEN:
+            raise Failure("no Linear login: " + out.stderr.strip())
+    req = urllib.request.Request(API, json.dumps({"query": query, "variables": variables}).encode(),
+                                 {"Content-Type": "application/json", "Authorization": TOKEN})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as res:
+            body = json.load(res)
+    except urllib.error.HTTPError as e:
+        raise Failure("Linear HTTP %s: %s" % (e.code, e.read().decode(errors="replace")[:300]))
+    except (OSError, ValueError) as e:
+        raise Failure("Linear unreachable: %s" % e)
+    if body.get("errors"):
+        raise Failure(body["errors"][0].get("message", "unknown Linear error"))
+    return body["data"]
+
+
+TOKEN = ""
+
+
+def comment_id(issue_uuid, n, kind):
+    raw = bytearray(hashlib.sha256(("claim-v1|%s|%d|%s" % (issue_uuid, n, kind)).encode()).digest()[:16])
+    raw[6], raw[8] = raw[6] & 15 | 64, raw[8] & 63 | 128
+    return str(uuid.UUID(bytes=bytes(raw)))
+
+
+def load(key):
+    query = """query($id:String!,$after:String){issue(id:$id){id identifier title trashed
+      state{name type} team{states(first:50){nodes{id name type}}}
+      comments(first:100,after:$after){nodes{id body createdAt} pageInfo{hasNextPage endCursor}}}}"""
+    bodies, comments, after = {}, [], None
+    while True:
+        issue = gql(query, {"id": key, "after": after})["issue"]
+        comments += issue["comments"]["nodes"]
+        bodies = {c["id"]: c["body"] for c in comments}
+        page = issue["comments"]["pageInfo"]
+        if not page["hasNextPage"]:
+            break
+        after = page["endCursor"]
+    n = 1
+    while comment_id(issue["id"], n, "release") in bodies:
+        n += 1
+    claim_id = comment_id(issue["id"], n, "claim")
+    claim = bodies.get(claim_id)
+    issue["claimed_at"] = next((c["createdAt"] for c in comments if c["id"] == claim_id), None)
+    issue["notes"] = [c for c in comments if issue["claimed_at"] and c["createdAt"] >= issue["claimed_at"]]
+    issue["last_end"] = bodies.get(comment_id(issue["id"], n - 1, "release")) if n > 1 else None
+    return issue, n, claim
+
+
+def holder(claim):
+    found = re.search(r"Mã thread: `?([^`\s]+)`?", claim or "")
+    return found.group(1) if found else None
+
+
+def field(text, name):
+    found = re.search(r"^%s: (.+)$" % re.escape(name), text or "", re.M)
+    return found.group(1).strip() if found else None
+
+
+def one_line(text):
+    return " ".join((text or "").split())
+
+
+def says_nothing(text):
+    return len(one_line(text)) < 3 or one_line(text).lower().strip(".!") in ("done", "xong", "pass", "passed", "n/a", "none", "không", "test", "tests", "như trên")
+
+
+def add_comment(issue, n, kind, text):
+    """True when this call wrote the comment, False when the id was already taken."""
+    try:
+        gql("mutation($i:CommentCreateInput!){commentCreate(input:$i){success}}",
+            {"i": {"id": comment_id(issue["id"], n, kind), "issueId": issue["id"], "body": text}})
+        return True
+    except Failure as e:
+        if CONFLICT in str(e):
+            return False
+        raise
+
+
+def move(issue, kind, name=None):
+    states = [s for s in issue["team"]["states"]["nodes"] if s["type"] == kind]
+    target = next((s for s in states if s["name"] == name), states[0] if states else None)
+    if not target:
+        raise Failure("the team has no %s state" % kind)
+    gql("mutation($id:String!,$s:String!){issueUpdate(id:$id,input:{stateId:$s}){success}}",
+        {"id": issue["id"], "s": target["id"]})
+
+
+def now():
+    return datetime.datetime.now().strftime("%H:%M ngày %d/%m/%Y")
+
+
+def do_claim(a):
+    issue, n, claim = load(a.issue)
+    label = "%s (%s)" % (issue["identifier"], issue["title"])
+    if issue["trashed"] or issue["state"]["type"] in ("completed", "canceled", "duplicate"):
+        print("NOT CLAIMABLE: %s is %s." % (label, "in the trash" if issue["trashed"] else issue["state"]["name"]))
+        return NOT_CLAIMABLE
+    if not claim and issue["state"]["type"] == "started" and not a.owner_approved:
+        print("NOT CLAIMABLE: %s is %s but has no claim record. Ask the owner who has it." % (label, issue["state"]["name"]))
+        return NOT_CLAIMABLE
+    if not claim:
+        kind = "Repo: %s" % a.repo if a.repo else "Không cần PR: %s" % one_line(a.no_pr)
+        text = "🔒 **Đang giữ: %s**\n\nThread: %s\n\nTừ: %s\n\n%s\n\nMã thread: `%s`" % (
+            a.agent, a.title or "(chưa ghi tên)", now(), kind, a.thread)
+        if a.owner_approved:
+            text += "\n\nOwner cho phép: %s" % a.owner_approved
+        try:
+            add_comment(issue, n, "claim", text)
+        except Failure as e:
+            # The write may have landed although its reply was lost; the re-read below decides.
+            print("warning: %s" % e, file=sys.stderr)
+        issue, now_n, claim = load(a.issue)
+        if now_n != n or not claim:
+            print("ERROR: the claim on %s was not recorded. Do not start." % label)
+            return 1
+    if holder(claim) != a.thread:
+        print("HELD: %s is held by another thread. Do not start; ask the owner.\n%s\n" % (label, claim))
+        print(report(audit(issue, claim)))
+        return HELD
+    if issue["state"]["type"] != "started":
+        move(issue, "started", "Doing")
+    print("YOURS: %s, round %d. Start work." % (label, n))
+    if issue["last_end"]:
+        print("Previous round ended with:\n%s" % issue["last_end"])
+    return 0
+
+
+def do_finish(a):
+    issue, n, claim = load(a.issue)
+    if not claim:
+        print("NOTHING TO DO: %s has no open claim." % issue["identifier"])
+        return NOT_CLAIMABLE
+    if holder(claim) != a.thread and not a.owner_approved:
+        print("HELD: %s is held by another thread; only the owner can end that claim.\n%s" % (issue["identifier"], claim))
+        return HELD
+    if a.command == "done":
+        problems, lines = evidence(a, issue, claim)
+        if problems:
+            print("REFUSED: %s stays open.\n- %s" % (issue["identifier"], "\n- ".join(problems)))
+            return REFUSED
+        text = "✅ **Xong** lúc %s\n\n%s" % (now(), "\n\n".join(lines))
+    else:
+        text = "🔓 **Đã trả việc** lúc %s\n\nDừng ở: %s" % (now(), one_line(a.note))
+    if a.owner_approved:
+        text += "\n\nOwner cho phép: %s" % one_line(a.owner_approved)
+    text += "\n\nMã thread: `%s`" % a.thread
+    # State first, record last: until the record exists nobody else can claim, so no state write can land late.
+    if a.command == "done":
+        move(issue, "completed", "Done")
+    else:
+        move(issue, "backlog", "Backlog")
+    add_comment(issue, n, "release", text)
+    print("%s: %s" % ("DONE" if a.command == "done" else "RELEASED", issue["identifier"]))
+    return 0
+
+
+def evidence(a, issue, claim):
+    """Why this task may not close, and the lines that record its evidence."""
+    problems, lines = [], []
+    for flag, name, value in (("--did", "Đã làm", a.did), ("--ran", "Đã chạy", a.ran),
+                              ("--result", "Kết quả", a.result), ("--left", "Chưa kiểm", a.left)):
+        value = one_line(value)
+        if not value or flag != "--left" and says_nothing(value):
+            problems.append('%s is missing or says nothing%s' % (flag, ' ("không có" is a valid answer)' if flag == "--left" else ""))
+        lines.append("%s: %s" % (name, value))
+    if not a.pr and says_nothing(a.no_pr):
+        problems.append("give --pr <url>, or --no-pr with the reason this task needs none")
+    known, sure = task_prs(issue, claim)
+    listed = {parse_pr(u) for u in a.pr or []}
+    for url in known:
+        if parse_pr(url) not in listed:
+            problems.append("%s belongs to this task but is not listed with --pr" % url)
+    if not sure and not a.owner_approved:
+        problems.append("could not look for this task's pull requests (UNKNOWN); try again")
+    for url in a.pr or []:
+        pr = pr_facts(url)
+        if not a.owner_approved:
+            if pr["state"] != "MERGED":
+                problems.append("%s is %s, not merged" % (url, pr["state"]))
+            if pr["checks"] in ("FAIL", "PENDING"):
+                problems.append("%s: CI is %s (%s)" % (url, pr["checks"], pr["why"]))
+        lines.append("PR: %s (%s, CI lúc đóng: %s)" % (url, pr["state"], pr["checks"]))
+    if not a.pr:
+        lines.append("Không cần PR: %s" % one_line(a.no_pr))
+    return problems, lines
+
+
+def do_pr(a):
+    issue, n, claim = load(a.issue)
+    if not claim or holder(claim) != a.thread:
+        print("HELD: this thread does not hold %s." % issue["identifier"] if claim else "NOTHING TO DO: %s has no open claim." % issue["identifier"])
+        return HELD if claim else NOT_CLAIMABLE
+    if pr_facts(a.url)["state"] in ("NOT_FOUND", "UNKNOWN"):
+        raise Failure("cannot read %s" % a.url)
+    gql("mutation($i:CommentCreateInput!){commentCreate(input:$i){success}}",
+        {"i": {"issueId": issue["id"], "body": "🔗 PR: %s\n\nMã thread: `%s`" % (a.url, a.thread)}})
+    print("RECORDED: %s" % a.url)
+    return 0
+
+
+# ---- evidence from outside Linear ----
+
+def parse_pr(url):
+    found = re.match(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", url or "")
+    return (found.group(1).lower(), int(found.group(2))) if found else None
+
+
+def gh(*args):
+    """(parsed JSON, None) or (None, error text)."""
+    try:
+        out = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=40)
+        return (json.loads(out.stdout or "null"), None) if out.returncode == 0 else (None, out.stderr.strip() or "gh failed")
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        return None, str(e)
+
+
+def pr_facts(url):
+    """state: OPEN MERGED CLOSED NOT_FOUND UNKNOWN; checks: PASS FAIL PENDING NONE UNKNOWN."""
+    ref = parse_pr(url)
+    if not ref:
+        return {"url": url, "state": "NOT_FOUND", "checks": "UNKNOWN", "why": "not a pull request link"}
+    data, err = gh("pr", "view", str(ref[1]), "-R", ref[0], "--json", "state,headRefOid,mergeCommit,statusCheckRollup")
+    if err:
+        missing = "Could not resolve to a" in err
+        return {"url": url, "state": "NOT_FOUND" if missing else "UNKNOWN", "checks": "UNKNOWN", "why": err[:160]}
+    latest, unread = {}, None
+    # Runs started by hand do not show on the pull request, so read the runs of its commits too.
+    for sha in (data["headRefOid"], (data.get("mergeCommit") or {}).get("oid")):
+        if not sha:
+            continue
+        runs, err = gh("run", "list", "-R", ref[0], "--commit", sha, "--limit", "100", "--json", "workflowName,status,conclusion,createdAt")
+        if err:
+            unread = err[:160]
+            continue
+        for r in runs:
+            key = (sha, r["workflowName"])
+            verdict = (r["conclusion"] or "").upper() if r["status"] == "completed" else "PENDING"
+            if verdict != "SKIPPED" and r["createdAt"] >= latest.get(key, ("",))[0]:
+                latest[key] = (r["createdAt"], verdict, r["workflowName"])
+    for c in data.get("statusCheckRollup") or []:
+        name = c.get("name") or c.get("context") or "?"
+        verdict = (c.get("conclusion") or c.get("state") or "PENDING").upper()
+        if verdict != "SKIPPED":
+            latest[("rollup", name)] = ("", verdict, name)
+    groups = {"FAIL": ("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"),
+              "PENDING": ("PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS"), "PASS": ("SUCCESS", "NEUTRAL")}
+    seen = {}
+    for _, verdict, name in latest.values():
+        seen.setdefault(next((g for g, words in groups.items() if verdict in words), "UNKNOWN"), []).append("%s %s" % (name, verdict.lower()))
+    if unread:
+        seen.setdefault("UNKNOWN", []).append(unread)
+    checks = next((g for g in ("FAIL", "PENDING", "UNKNOWN", "PASS") if g in seen), "NONE")
+    return {"url": url, "state": data["state"], "checks": checks, "why": "; ".join(sorted(set(seen.get(checks, ["no check ran"]))))}
+
+
+def t3_query(sql, *params):
+    db = sqlite3.connect("file:%s/statev2.sqlite?mode=ro" % T3_DATA, uri=True, timeout=5)
+    try:
+        return db.execute(sql, params).fetchall()
+    finally:
+        db.close()
+
+
+def age(stamp):
+    then = datetime.datetime.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S")
+    return (datetime.datetime.utcnow() - then).total_seconds() / 60
+
+
+def ago(minutes):
+    return "%d phút" % minutes if minutes < 60 else "%d giờ" % (minutes / 60) if minutes < 2880 else "%d ngày" % (minutes / 1440)
+
+
+def t3_running():
+    try:
+        with open(T3_DATA + "/server-runtime.json") as f:
+            os.kill(int(json.load(f)["pid"]), 0)
+        return True
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+ENDED = {"completed": "xong lượt cuối", "failed": "lượt cuối bị lỗi", "interrupted": "bị ngắt", "cancelled": "bị huỷ"}
+LIVE = ("running", "starting", "preparing", "waiting")
+
+
+def thread_state(thread):
+    """(ACTIVE | STOPPED | UNKNOWN, detail). STOPPED only when every signal says so."""
+    try:
+        rows = t3_query("select updated_at, archived_at, deleted_at, payload_json from orchestration_v2_projection_threads where thread_id=?", thread)
+        if not rows:
+            return "UNKNOWN", "không có trong T3 Code trên máy này"
+        updated, archived, deleted, payload = rows[0]
+        runs = t3_query("select status, requested_at, completed_at from orchestration_v2_projection_runs where thread_id=? order by ordinal desc", thread)
+        asking = t3_query("select count(*) from orchestration_v2_projection_runtime_requests where thread_id=? and status='pending'", thread)[0][0]
+        children = t3_query("""with recursive kin(id) as (values(?) union
+            select t.thread_id from orchestration_v2_projection_threads t join kin on json_extract(t.payload_json,'$.lineage.parentThreadId')=kin.id)
+            select count(*) from orchestration_v2_projection_runs r join kin on r.thread_id=kin.id
+            where kin.id<>? and r.status in ('running','starting','preparing','waiting','queued')""", thread, thread)[0][0]
+        background = t3_query("""select count(*) from orchestration_v2_projection_turn_items where thread_id=? and type='command_execution'
+            and status not in ('completed','failed','cancelled','interrupted','declined')""", thread)[0][0]
+        watching = any(p.get("watch") and (p.get("snapshot") or {}).get("state") == "open" for p in json.loads(payload).get("pullRequests") or [])
+        if not runs:
+            return "UNKNOWN", "thread chưa có lượt chạy nào"
+        strange = {r[0] for r in runs[:5]} - set(ENDED) - set(LIVE) - {"queued", "rolled_back"}
+        if strange:
+            return "UNKNOWN", "trạng thái lạ: %s" % ", ".join(sorted(strange))
+        live = [r for r in runs if r[0] in LIVE]
+        queued = [r for r in runs if r[0] == "queued"]
+        if live or queued or asking or children:
+            if not t3_running():
+                return "UNKNOWN", "T3 Code đang tắt, trạng thái ghi lại có thể cũ"
+            if asking:
+                return "ACTIVE", "đang chờ bro trả lời"
+            if children:
+                return "ACTIVE", "đang chờ thread con"
+            if live and age(updated) > 120:
+                return "UNKNOWN", "ghi là đang chạy nhưng im %s" % ago(age(updated))
+            if not live and age(queued[0][1]) > 60:
+                return "UNKNOWN", "có lượt xếp hàng từ %s trước" % ago(age(queued[0][1]))
+            return "ACTIVE", "đang chạy"
+        if background:
+            return "UNKNOWN", "có lệnh chạy nền chưa rõ kết thúc"
+        if watching:
+            return "ACTIVE", "đang canh PR"
+        last = next((r for r in runs if r[0] in ENDED), None)
+        if not last or not last[2]:
+            return "UNKNOWN", "không rõ lượt cuối kết thúc lúc nào"
+        where = ", thread đã xoá" if deleted else ", thread đã cất" if archived else ""
+        return "STOPPED", "%s %s trước%s" % (ENDED[last[0]], ago(age(last[2])), where)
+    except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError, KeyError) as e:
+        return "UNKNOWN", "không đọc được T3 Code: %s" % e
+
+
+def task_prs(issue, claim):
+    """(urls, sure): recorded with `pr`, linked to the holder's thread since the claim, or naming the issue."""
+    urls, sure = [], True
+    for note in issue["notes"]:
+        urls += re.findall(r"^🔗 PR: <?\[?(https://github\.com/[^\s\]>)]+)", note["body"], re.M)
+    repo = field(claim, "Repo")
+    if repo:
+        repo = re.sub(r"[\[\]<>`]|\(.*\)", "", repo)
+        try:
+            row = t3_query("select payload_json from orchestration_v2_projection_threads where thread_id=?", holder(claim))
+            for p in (json.loads(row[0][0]).get("pullRequests") or []) if row else []:
+                if p.get("source") == "created" and p["repository"].lower() == repo.lower() and p["linkedAt"][:19] >= issue["claimed_at"][:19]:
+                    urls.append(p["url"])
+        except (sqlite3.Error, ValueError, KeyError, TypeError, AttributeError):
+            sure = False
+        found, err = gh("pr", "list", "-R", repo, "--state", "all", "--search", issue["identifier"], "--limit", "30", "--json", "url,title,body,headRefName")
+        if err:
+            sure = False
+        for p in found or []:
+            if re.search(r"(?<![\w-])%s(?!\d)" % re.escape(issue["identifier"]), " ".join((p["title"], p["body"] or "", p["headRefName"])), re.I):
+                urls.append(p["url"])
+    return list({parse_pr(u): u for u in urls if parse_pr(u)}.values()), sure
+
+
+def audit(issue, claim):
+    bad, unknown, info = [], [], []
+    state = issue["state"]
+    if claim:
+        activity, detail = thread_state(holder(claim) or "")
+        info.append("Thread %s: %s (%s)" % (activity, field(claim, "Thread") or "?", detail))
+        if state["type"] == "completed":
+            bad.append("Linear ghi %s nhưng việc chưa được đóng bằng bằng chứng" % state["name"])
+        elif state["type"] != "started":
+            bad.append("đang bị giữ nhưng Linear ghi %s" % state["name"])
+        if activity == "STOPPED":
+            bad.append("thread giữ việc đã dừng, việc vẫn chưa đóng hay trả")
+        elif activity == "UNKNOWN":
+            unknown.append("không biết thread giữ việc còn chạy không")
+        urls, sure = task_prs(issue, claim)
+        needs_pr = not field(claim, "Không cần PR")
+    else:
+        end = issue["last_end"]
+        activity = None
+        if state["type"] == "started":
+            bad.append("Linear ghi %s nhưng không thread nào giữ" % state["name"])
+            return {"issue": issue, "bad": bad, "unknown": unknown, "info": info}
+        if state["type"] != "completed":
+            return {"issue": issue, "bad": bad, "unknown": unknown, "info": info}
+        if not field(end, "Đã chạy") or not field(end, "Kết quả"):
+            bad.append("Linear ghi %s nhưng không có bằng chứng nào" % state["name"])
+        else:
+            info.append("Agent khai: %s → %s" % (field(end, "Đã chạy"), field(end, "Kết quả")))
+            if (field(end, "Chưa kiểm") or "").lower() not in ("không có", "none"):
+                info.append("Chưa kiểm: %s" % field(end, "Chưa kiểm"))
+        urls = [u for u in re.findall(r"^PR: <?\[?(https://github\.com/[^\s\]>)]+)", end or "", re.M)]
+        sure, needs_pr = True, False
+        if end and not urls:
+            info.append("không cần PR, nên chỉ có lời khai của agent")
+    if not sure:
+        unknown.append("không tìm được hết PR của việc này")
+    if needs_pr and not urls and sure:
+        waited = age(issue["claimed_at"])
+        text = "không thấy PR nào sau %s (có thể còn code chưa push)" % ago(waited)
+        (bad if activity == "STOPPED" or waited > 240 else info).append(text)
+    if claim and not needs_pr:
+        info.append("việc này không cần PR: %s" % field(claim, "Không cần PR"))
+    facts = [pr_facts(u) for u in urls]
+    for pr in facts:
+        name = "PR #%d" % parse_pr(pr["url"])[1]
+        info.append("%s %s, CI %s (%s)" % (name, pr["state"], pr["checks"], pr["why"]))
+        if pr["state"] == "UNKNOWN":
+            unknown.append("không đọc được %s" % name)
+            continue
+        if pr["checks"] == "FAIL":
+            bad.append("%s có check đỏ" % name)
+        elif pr["checks"] == "UNKNOWN":
+            unknown.append("không rõ kết quả check của %s" % name)
+        if not claim and pr["state"] != "MERGED":
+            bad.append("Linear ghi %s nhưng %s chưa merge" % (state["name"], name))
+        if claim and pr["state"] == "OPEN" and activity == "STOPPED":
+            bad.append("%s đã có code nhưng việc vẫn bị giữ" % name)
+    if claim and facts and all(p["state"] == "MERGED" for p in facts) and state["type"] == "started":
+        bad.append("PR đã merge hết nhưng Linear vẫn ghi %s" % state["name"])
+    return {"issue": issue, "bad": bad, "unknown": unknown, "info": info}
+
+
+def report(r):
+    head = "⚠️ LỆCH" if r["bad"] else "❔ KHÔNG RÕ" if r["unknown"] else "✅ KHỚP"
+    lines = ["%s %s [%s] %s" % (head, r["issue"]["identifier"], r["issue"]["state"]["name"], r["issue"]["title"])]
+    lines += ["   ⚠️ " + t for t in r["bad"]] + ["   ❔ " + t for t in r["unknown"]] + ["   · " + t for t in r["info"]]
+    return "\n".join(lines)
+
+
+def do_check(a):
+    global READ_ONLY
+    READ_ONLY = True
+    keys = a.issues
+    if not keys:
+        since = (datetime.datetime.utcnow() - datetime.timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        keys, after = [], None
+        while True:
+            page = gql("""query($s:DateTimeOrDuration!,$after:String){issues(first:100,after:$after,filter:{or:[{state:{type:{eq:"started"}}},{updatedAt:{gte:$s}}]})
+                {nodes{identifier trashed} pageInfo{hasNextPage endCursor}}}""", {"s": since, "after": after})["issues"]
+            keys += [i["identifier"] for i in page["nodes"] if not i["trashed"]]
+            if not page["pageInfo"]["hasNextPage"]:
+                break
+            after = page["pageInfo"]["endCursor"]
+
+    def one(key):
+        issue, _, claim = load(key)
+        quiet = not claim and issue["state"]["type"] not in ("started", "completed") and not a.issues
+        return None if quiet else audit(issue, claim)
+
+    with concurrent.futures.ThreadPoolExecutor(6) as pool:
+        results = [r for r in pool.map(one, keys) if r]
+    for r in sorted(results, key=lambda r: (not r["bad"], not r["unknown"])):
+        print(report(r))
+    bad, unsure = sum(bool(r["bad"]) for r in results), sum(bool(r["unknown"]) and not r["bad"] for r in results)
+    print("Đã soi %d việc: %d lệch, %d không rõ, %d khớp. Chỉ đọc, không sửa gì." % (len(results), bad, unsure, len(results) - bad - unsure))
+    return MISMATCH if bad else UNSURE if unsure else 0
+
+
+def do_status(a):
+    issue, n, claim = load(a.issue)
+    print("%s %s | %s" % (issue["identifier"], issue["state"]["name"], issue["title"]))
+    print(claim if claim else "No open claim.")
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("command", choices=["claim", "pr", "status", "release", "done", "check"])
+    p.add_argument("issues", nargs="*", metavar="issue")
+    for flag in ("--agent", "--title", "--repo", "--no-pr", "--note", "--did", "--ran", "--result", "--left"):
+        p.add_argument(flag)
+    p.add_argument("--pr", action="append", metavar="URL")
+    p.add_argument("--owner-approved", metavar="WORDS")
+    p.add_argument("--thread", default=os.environ.get("T3CODE_THREAD_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID"))
+    a = p.parse_args(argv)
+    if a.command == "pr":
+        if len(a.issues) != 2 or not parse_pr(a.issues[1]):
+            p.error("pr needs an issue and a GitHub pull request link")
+        a.url = a.issues.pop()
+    for i, text in enumerate(a.issues):
+        key = re.search(r"\b[A-Za-z][A-Za-z0-9]*-\d+\b", text.split("/issue/")[-1])
+        if not key:
+            p.error("not an issue id or link: %s" % text)
+        a.issues[i] = key.group(0).upper()
+    if a.command != "check":
+        if len(a.issues) != 1:
+            p.error("%s needs one issue" % a.command)
+        a.issue = a.issues[0]
+    if a.command == "claim":
+        if bool(a.repo) == (not says_nothing(a.no_pr)):
+            p.error('claim needs --repo owner/name, or --no-pr "<why>" when the task needs no pull request')
+        if a.repo and not re.match(r"^[\w.-]+/[\w.-]+$", a.repo):
+            p.error("--repo is owner/name")
+    if a.command == "release" and says_nothing(a.note):
+        p.error("release needs --note with where the work stopped")
+    if a.command not in ("status", "check") and not a.thread:
+        p.error("no thread id: pass --thread")
+    if a.thread and re.search(r"[`\s]", a.thread):
+        p.error("a thread id has no spaces or backticks")
+    if a.command == "claim" and not a.agent:
+        p.error("claim needs --agent")
+    try:
+        return {"claim": do_claim, "status": do_status, "pr": do_pr, "check": do_check}.get(a.command, do_finish)(a)
+    except Failure as e:
+        print("ERROR: %s. State UNKNOWN: do not start, and do not assume the board changed." % e)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
