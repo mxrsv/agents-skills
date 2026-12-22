@@ -6,13 +6,14 @@ sys.dont_write_bytecode = True
 LOADER = importlib.machinery.SourceFileLoader("task_claim", os.path.join(os.path.dirname(os.path.abspath(__file__)), "task-claim"))
 tc = importlib.util.module_from_spec(importlib.util.spec_from_loader("task_claim", LOADER))
 LOADER.exec_module(tc)
+REAL_FACTS = tc.pr_facts
 STATES = [{"id": t, "name": n, "type": t} for t, n in (("backlog", "Backlog"), ("started", "Doing"), ("completed", "Done"))]
 PR = "https://github.com/o/r/pull/%d"
 EVIDENCE = ["--did", "sửa tên bị lặp", "--ran", "scripts/test.sh", "--result", "290 test pass", "--left", "không có"]
 
 
 def stamp(minutes=0):
-    return (datetime.datetime.utcnow() - datetime.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return (datetime.datetime.utcnow() - datetime.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 class Case(unittest.TestCase):
@@ -29,9 +30,19 @@ class Case(unittest.TestCase):
         db.commit()
         self.state, self.comments, self.writes, self.fail_on = "backlog", [], 0, None
         self.prs, self.search = {}, ([], None)
+        self.ended, self.elsewhere, self.unreadable, self.seen_state = {}, [], None, None
         tc.gql, tc.gh, tc.pr_facts = self.gql, self.gh, self.facts
         self.thread("live", ("running", 5, None))
         self.thread("dead", ("completed", 200, 180))
+
+    @property
+    def state(self):
+        return self.now_state
+
+    @state.setter
+    def state(self, value):
+        """Setting it is a move in Linear, by the tool or by hand."""
+        self.now_state, self.moved_at = value, stamp()
 
     def db(self):
         return sqlite3.connect(self.dir.name + "/statev2.sqlite")
@@ -64,6 +75,13 @@ class Case(unittest.TestCase):
                     raise tc.Failure(tc.CONFLICT)
                 self.comments.append({"id": new.get("id", str(len(self.comments))), "body": new["body"], "createdAt": stamp()})
             return {}
+        if self.unreadable and self.unreadable in query:
+            raise tc.Failure("Linear unreachable: test")
+        page = {"hasNextPage": False, "endCursor": None}
+        if "stateHistory" in query:
+            return {"issue": {"stateHistory": {"nodes": [{"startedAt": self.moved_at, "endedAt": None, "state": {"name": self.seen_state or next(s["name"] for s in STATES if s["type"] == self.state)}}]}}}
+        if "contains:$text" in query:
+            return {"comments": {"nodes": [{"body": b, "issue": {"identifier": k}} for k, b in self.elsewhere if variables["text"] in b], "pageInfo": page}}
         return {"issue": {"id": "uuid-1", "identifier": "MXR-1", "title": "Việc", "trashed": None, "team": {"states": {"nodes": STATES}},
                           "state": next(s for s in STATES if s["type"] == self.state),
                           "comments": {"nodes": list(self.comments), "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
@@ -73,7 +91,7 @@ class Case(unittest.TestCase):
 
     def facts(self, url):
         state, checks = self.prs.get(url, ("NOT_FOUND", "UNKNOWN"))
-        return {"url": url, "state": state, "checks": checks, "why": "test"}
+        return {"url": url, "state": state, "checks": checks, "why": "test", "ended_at": self.ended.get(url)}
 
     def run_cli(self, *argv):
         out = io.StringIO()
@@ -176,6 +194,16 @@ class Done(Case):
         self.assertEqual(self.run_cli(*base, "--ran", "xong", "--result", "pass"), tc.REFUSED)
         self.assertEqual(self.run_cli(*base, "--ran", "full CI", "--result", "xanh hết"), 0, self.out)
 
+    def test_reopened_task_cannot_close_on_old_evidence(self):
+        self.claim("live", "--no-pr", "chỉ sửa cấu hình")
+        done = ["done", "MXR-1", "--thread", "live", "--no-pr", "chỉ sửa cấu hình", *EVIDENCE]
+        self.assertEqual(self.run_cli(*done), 0, self.out)
+        self.backdate(60)
+        self.state = "started"
+        self.assertEqual(self.run_cli(*done), tc.NOT_CLAIMABLE, self.out)
+        self.assertIn("REOPENED", self.out)
+        self.assertEqual(self.state, "started")
+
     def test_release_needs_a_note(self):
         self.claim("live")
         self.assertEqual(self.run_cli("release", "MXR-1", "--thread", "live"), 2)
@@ -229,15 +257,19 @@ class Scenes(Case):
         self.claim("dead")
         self.prs[PR % 1] = ("OPEN", "PASS")
         self.run_cli("pr", "MXR-1", PR % 1, "--thread", "dead")
+        self.check(tc.MISMATCH, "đã có code nhưng việc vẫn bị giữ")
         self.fail_on = "issueUpdate"
         self.assertEqual(self.run_cli("release", "MXR-1", "--thread", "dead", "--note", "code đã push rồi"), 1)
         self.assertIn("UNKNOWN", self.out)
-        self.check(tc.MISMATCH, "đã có code nhưng việc vẫn bị giữ")
+        self.check(tc.MISMATCH, "không thread nào giữ")
 
-    def test_6b_only_half_of_done_landed(self):
+    def test_6b_done_whose_record_failed_changes_nothing(self):
         self.claim("live", "--no-pr", "việc trên máy này")
         self.fail_on = "commentCreate"
         self.assertEqual(self.run_cli("done", "MXR-1", "--thread", "live", "--no-pr", "việc trên máy", *EVIDENCE), 1)
+        self.assertEqual((self.state, len(self.comments)), ("started", 1))
+        self.check(0)
+        self.state = "completed"
         self.check(tc.MISMATCH, "chưa được đóng bằng bằng chứng")
 
     def test_6c_only_half_of_claim_landed(self):
@@ -265,6 +297,532 @@ class Scenes(Case):
         self.search = (None, "network down")
         self.check(tc.UNSURE, "không tìm được hết PR")
         self.assertNotIn("không thấy PR nào", self.out)
+
+
+class Finish(Case):
+    """`done` and `release`: the end record locks the round, the state follows it."""
+
+    def done(self, *argv, thread="live"):
+        return self.run_cli("done", "MXR-1", "--thread", thread, *argv, *EVIDENCE)
+
+    def test_unknown_ci_refuses(self):
+        self.claim("live")
+        self.prs[PR % 1] = ("MERGED", "UNKNOWN")
+        self.assertEqual(self.done("--pr", PR % 1), tc.REFUSED, self.out)
+        self.assertIn("CI is UNKNOWN", self.out)
+        self.prs[PR % 1] = ("MERGED", "NONE")
+        self.assertEqual(self.done("--pr", PR % 1), 0, self.out)
+
+    def test_unknown_ci_closes_when_the_owner_says_so(self):
+        self.claim("live")
+        self.prs[PR % 1] = ("MERGED", "UNKNOWN")
+        self.assertEqual(self.done("--pr", PR % 1, "--owner-approved", "đóng đi"), 0, self.out)
+
+    def take_over(self, claim=True):
+        self.assertEqual(self.run_cli("release", "MXR-1", "--thread", "live", "--note", "owner cho làm thay", "--owner-approved", "ok"), 0, self.out)
+        if claim:
+            self.claim("live")
+
+    def during_evidence(self, action):
+        def facts(url):
+            tc.pr_facts = self.facts
+            action()
+            return self.facts(url)
+        self.prs[PR % 1] = ("MERGED", "PASS")
+        tc.pr_facts = facts
+
+    def test_takeover_while_gathering_evidence(self):
+        self.claim("dead")
+        self.during_evidence(self.take_over)
+        self.assertEqual(self.done("--pr", PR % 1, thread="dead"), tc.HELD, self.out)
+        self.assertEqual((self.state, len(self.comments)), ("started", 3))
+        self.assertIn("Mã thread: `live`", self.out)
+
+    def test_released_by_another_while_gathering_evidence(self):
+        self.claim("dead")
+        self.during_evidence(lambda: self.take_over(claim=False))
+        self.assertEqual(self.done("--pr", PR % 1, thread="dead"), tc.NOT_CLAIMABLE, self.out)
+        self.assertEqual((self.state, len(self.comments)), ("backlog", 2))
+
+    def test_claimed_between_the_record_and_the_move(self):
+        self.claim("dead", "--no-pr", "việc trên máy này")
+        write = tc.add_comment
+        self.addCleanup(setattr, tc, "add_comment", write)
+
+        def then_claimed(issue, n, kind, text):
+            tc.add_comment = write
+            wrote = write(issue, n, kind, text)
+            self.assertEqual(self.run_cli("claim", "MXR-1", "--agent", "B", "--thread", "live", "--repo", "o/r", "--owner-approved", "ok"), 0, self.out)
+            return wrote
+        tc.add_comment = then_claimed
+        self.assertEqual(self.done("--no-pr", "việc trên máy", thread="dead"), tc.HELD, self.out)
+        self.assertEqual((self.state, len(self.comments)), ("started", 3))
+
+    def half(self, *command):
+        self.claim("live", "--no-pr", "việc trên máy này")
+        self.fail_on = "issueUpdate"
+        self.assertEqual(self.run_cli(*command), 1, self.out)
+        self.assertEqual((self.state, len(self.comments)), ("started", 2))
+        self.check(tc.MISMATCH, "không thread nào giữ", "chưa chuyển trạng thái")
+        self.fail_on = None
+
+    DONE = ("done", "MXR-1", "--thread", "live", "--no-pr", "việc trên máy", *EVIDENCE)
+    RELEASE = ("release", "MXR-1", "--thread", "live", "--note", "mới xong một nửa")
+
+    def test_rerun_finishes_only_the_move(self):
+        for command, state in ((self.DONE, "completed"), (self.RELEASE, "backlog")):
+            self.comments.clear(); self.state = "backlog"
+            self.half(*command)
+            self.assertEqual(self.run_cli(*command), 0, self.out)
+            self.assertEqual((self.state, len(self.comments)), (state, 2))
+
+    def test_rerun_after_the_reply_of_the_record_was_lost(self):
+        self.claim("live", "--no-pr", "việc trên máy này")
+
+        def lost(query, variables):
+            result = self.gql(query, variables)
+            if "commentCreate" in query:
+                raise tc.Failure("Linear unreachable: reply lost")
+            return result
+        tc.gql = lost
+        self.assertEqual(self.run_cli(*self.DONE), 1)
+        self.assertEqual((self.state, len(self.comments)), ("started", 2))
+        tc.gql = self.gql
+        self.assertEqual(self.run_cli(*self.DONE), 0, self.out)
+        self.assertEqual((self.state, len(self.comments)), ("completed", 2))
+
+    def test_rerun_is_for_the_same_thread_and_command(self):
+        self.half(*self.DONE)
+        self.assertEqual(self.run_cli("done", "MXR-1", "--thread", "dead", "--no-pr", "việc trên máy", *EVIDENCE), tc.NOT_CLAIMABLE)
+        self.assertEqual(self.run_cli(*self.RELEASE), tc.NOT_CLAIMABLE)
+        self.assertEqual((self.state, len(self.comments)), ("started", 2))
+
+    def test_rerun_after_a_new_claim_changes_nothing(self):
+        self.half(*self.DONE)
+        self.assertEqual(self.run_cli("claim", "MXR-1", "--agent", "B", "--thread", "dead", "--repo", "o/r", "--owner-approved", "ok"), 0, self.out)
+        self.assertEqual(self.run_cli(*self.DONE), tc.HELD, self.out)
+        self.assertEqual((self.state, len(self.comments)), ("started", 3))
+
+    def test_rerun_does_not_close_a_reopened_task(self):
+        self.claim("live", "--no-pr", "việc trên máy này")
+        self.assertEqual(self.run_cli(*self.DONE), 0, self.out)
+        self.state = "backlog"
+        self.assertEqual(self.run_cli(*self.DONE), tc.NOT_CLAIMABLE, self.out)
+        self.assertEqual(self.state, "backlog")
+
+    def test_abandoned_pull_request_does_not_block(self):
+        self.claim("live")
+        self.prs = {PR % 10: ("CLOSED", "FAIL"), PR % 11: ("MERGED", "PASS")}
+        for n in (10, 11):
+            self.assertEqual(self.run_cli("pr", "MXR-1", PR % n, "--thread", "live"), 0, self.out)
+        self.check(tc.MISMATCH, "PR đã merge hết")
+        self.assertNotIn("check đỏ", self.out)
+        self.assertEqual(self.done("--pr", PR % 10), tc.REFUSED)
+        self.assertEqual(self.done("--no-pr", "không cần nữa đâu"), tc.REFUSED)
+        kept = list(self.comments)
+        self.assertEqual(self.done("--pr", PR % 11), 0, self.out)
+        self.check(0, "✅ KHỚP")
+        self.comments, self.state = kept, "started"
+        self.assertEqual(self.done("--pr", PR % 10, "--pr", PR % 11), 0, self.out)
+        self.assertIn("pull/10 (CLOSED", self.comments[-1]["body"])
+        self.check(0, "✅ KHỚP", "PR #10 CLOSED")
+
+    def test_done_with_only_closed_pull_requests_is_a_mismatch(self):
+        self.claim("live")
+        self.prs[PR % 10] = ("CLOSED", "NONE")
+        self.assertEqual(self.done("--pr", PR % 10, "--owner-approved", "ok"), 0, self.out)
+        self.check(tc.MISMATCH, "PR #10 chưa merge")
+
+    def test_quick_reopen_cannot_close_on_old_evidence(self):
+        self.claim("live", "--no-pr", "việc trên máy này")
+        self.assertEqual(self.run_cli(*self.DONE), 0, self.out)
+        self.state = "started"
+        self.assertEqual(self.run_cli(*self.DONE), tc.NOT_CLAIMABLE, self.out)
+        self.assertIn("REOPENED", self.out)
+        self.assertEqual((self.state, len(self.comments)), ("started", 2))
+
+    def test_late_rerun_is_fine_when_nothing_moved(self):
+        self.half(*self.DONE)
+        self.backdate(600)
+        self.moved_at = stamp(700)
+        self.assertEqual(self.run_cli(*self.DONE), 0, self.out)
+        self.assertEqual((self.state, len(self.comments)), ("completed", 2))
+
+    def test_unreadable_history_refuses_the_rerun(self):
+        self.half(*self.DONE)
+        self.unreadable = "stateHistory"
+        self.assertEqual(self.run_cli(*self.DONE), 1, self.out)
+        self.unreadable, self.seen_state = None, "Done"  # the history lags behind the state
+        self.assertEqual(self.run_cli(*self.DONE), 1, self.out)
+        gql = tc.gql
+        for spans in ([], [{"startedAt": stamp(90), "endedAt": stamp(80)}]):
+            tc.gql = lambda q, v: {"issue": {"stateHistory": {"nodes": spans}}} if "stateHistory" in q else gql(q, v)
+            self.assertEqual(self.run_cli(*self.DONE), 1, self.out)
+        self.assertEqual((self.state, len(self.comments)), ("started", 2))
+
+    def test_held_outside_started_is_moved_first(self):
+        for command, end in ((self.DONE, "completed"), (self.RELEASE, "backlog")):
+            self.comments.clear(); self.state = "backlog"
+            self.claim("live", "--no-pr", "việc trên máy này")
+            self.state = "backlog"
+            self.fail_on = "issueUpdate"
+            self.assertEqual(self.run_cli(*command), 1, self.out)
+            self.assertEqual((self.state, len(self.comments)), ("backlog", 1))
+            self.fail_on = None
+            self.assertEqual(self.run_cli(*command), 0, self.out)
+            self.assertEqual((self.state, len(self.comments)), (end, 2))
+
+    def test_loser_does_not_move_a_task_dragged_out_of_started(self):
+        self.claim("dead")
+        self.state = "backlog"
+        self.during_evidence(lambda: self.take_over(claim=False))
+        self.assertEqual(self.done("--pr", PR % 1, thread="dead"), tc.NOT_CLAIMABLE, self.out)
+        self.assertEqual((self.state, len(self.comments)), ("backlog", 2))
+
+    def test_loser_of_the_record_itself_moves_nothing(self):
+        self.claim("dead", "--no-pr", "việc trên máy này")
+        write = tc.add_comment
+        self.addCleanup(setattr, tc, "add_comment", write)
+
+        def too_late(*args):
+            tc.add_comment = write
+            self.take_over()
+            return write(*args)
+        tc.add_comment = too_late
+        self.assertEqual(self.done("--no-pr", "việc trên máy", thread="dead"), tc.HELD, self.out)
+        self.assertEqual((self.state, len(self.comments)), ("started", 3))
+
+    def test_done_record_on_an_open_task_is_flagged(self):
+        self.claim("live", "--no-pr", "việc trên máy này")
+        self.assertEqual(self.run_cli(*self.DONE), 0, self.out)
+        self.state = "backlog"
+        self.check(0)
+        self.moved_at = stamp(60)
+        self.check(tc.MISMATCH, "đã ghi xong nhưng Linear vẫn ghi Backlog")
+        self.unreadable = "stateHistory"
+        self.check(tc.UNSURE, "không đọc được lịch sử trạng thái")
+        self.unreadable = None
+        self.assertEqual(self.run_cli(*self.DONE), 0, self.out)
+        self.assertEqual(self.state, "completed")
+
+    def second_round(self, state="MERGED", checks="PASS"):
+        self.claim("live")
+        self.prs[PR % 5], self.ended[PR % 5] = (state, checks), stamp(60)
+        self.search = ([{"url": PR % 5, "title": "MXR-1 vòng trước", "body": "", "headRefName": "b"}], None)
+
+    def test_pull_request_of_an_earlier_round(self):
+        self.second_round()
+        self.check(0, "PR #5 MERGED", "không thấy PR nào")
+        self.assertNotIn("merge hết", self.out)
+        self.assertEqual(self.done("--pr", PR % 5), tc.REFUSED, self.out)
+        self.assertIn("before this claim", self.out)
+        self.prs[PR % 6], self.ended[PR % 6] = ("MERGED", "PASS"), stamp(-1)
+        self.assertEqual(self.done("--pr", PR % 6), 0, self.out)
+
+    def test_earlier_round_does_not_deadlock_a_round_without_a_pull_request(self):
+        for state in ("MERGED", "CLOSED"):
+            self.comments.clear(); self.state = "backlog"
+            self.second_round(state, "FAIL")
+            self.check(0)
+            self.assertEqual(self.done("--no-pr", "chỉ sửa cấu hình"), 0, self.out)
+
+
+class PullRequestLines(Case):
+    def test_rewritten_link_is_still_this_tasks(self):
+        for line in ("🔗 PR: [o/r#7](%s)", "PR: <%s>", "🔗 PR: xem %s nhé", "PR: [%s](%s)"):
+            self.comments.clear(); self.state = "backlog"
+            self.claim("live")
+            self.prs[PR % 7] = ("OPEN", "PASS")
+            self.comments.append({"id": "x", "body": line.replace("%s", PR % 7), "createdAt": stamp(-1)})
+            self.assertEqual(self.run_cli("done", "MXR-1", "--thread", "live", "--no-pr", "không cần đâu", *EVIDENCE), tc.REFUSED, line)
+            self.assertIn("pull/7 belongs", self.out)
+
+    def test_rewritten_evidence_and_escaped_names(self):
+        self.assertEqual(tc.pr_links("Kết quả: a\nPR: [x](https://github.com/o/my\\_repo/pull/7) (MERGED)\nĐã làm: PR: %s" % (PR % 8)),
+                         ["https://github.com/o/my_repo/pull/7"])
+        self.claim("live", "--repo", "o/my_repo")
+        self.comments[0]["body"] = self.comments[0]["body"].replace("my_repo", "my\\_repo")
+        asked = []
+        tc.gh = lambda *args: (asked.append(args), ([], None))[1]
+        self.check(0)
+        self.assertIn("o/my_repo", asked[0])
+
+
+class ThreadPullRequests(Case):
+    def link(self, source="created", title="fix: x", branch="b", **over):
+        pr = {"source": source, "repository": "o/r", "linkedAt": stamp(-1), "url": PR % 2, "snapshot": {"state": "open", "title": title, "headBranch": branch}}
+        pr.update(over)
+        self.thread("two", ("running", 5, None), payload={"pullRequests": [pr]})
+        self.prs[PR % 2] = ("OPEN", "PASS")
+        self.prs[PR % 1] = ("MERGED", "PASS")
+        self.claim("two")
+
+    def done(self, *argv):
+        return self.run_cli("done", "MXR-1", "--thread", "two", *argv, *EVIDENCE)
+
+    def test_possible_pull_request(self):
+        for source in ("created", "agent"):
+            with self.subTest(source):
+                self.sql("delete from orchestration_v2_projection_threads where thread_id='two'")
+                self.comments.clear(); self.state = "backlog"
+                self.link(source)
+                self.backdate(300)
+                self.check(tc.UNSURE, "❔ PR #2", "có thể thuộc việc này")
+                self.assertNotIn("không thấy PR nào", self.out)
+                self.assertEqual(self.done("--no-pr", "việc khác hẳn"), tc.REFUSED)
+                self.assertIn("--owner-approved", self.out)
+                self.assertEqual(self.done("--pr", PR % 1), tc.REFUSED, self.out)
+                self.prs[PR % 2] = ("MERGED", "PASS")
+                self.assertEqual(self.done("--pr", PR % 1), 0, self.out)
+
+    def test_open_or_unreadable_possible_one_refuses_beside_a_merged_one(self):
+        self.link()
+        for state, code in (("OPEN", tc.REFUSED), ("UNKNOWN", tc.REFUSED), ("NOT_FOUND", tc.REFUSED), ("CLOSED", 0)):
+            self.prs[PR % 2] = (state, "UNKNOWN")
+            self.assertEqual(self.done("--pr", PR % 1), code, (state, self.out))
+            if code:
+                self.assertIn("pull/2 may belong", self.out)
+
+    def test_owner_may_close_beside_an_open_possible_one(self):
+        self.link()
+        self.assertEqual(self.done("--pr", PR % 1, "--owner-approved", "ok"), 0, self.out)
+
+    def test_recorded_on_another_issue_is_not_possible_here(self):
+        self.link()
+        for key, body, code in (("MXR-2", "🔗 PR: " + PR % 24, tc.UNSURE), ("MXR-2", "xem " + PR % 2, tc.UNSURE),
+                                ("MXR-2", "🔗 PR: https://github.com/o/x/pull/2", tc.UNSURE), ("MXR-1", "🔗 PR: " + PR % 2, tc.UNSURE),
+                                ("MXR-2", "🔗 PR: [o/r#2](%s)" % (PR % 2), 0)):
+            self.elsewhere = [(key, body)]
+            self.check(code)
+        self.unreadable = "contains:$text"
+        self.check(tc.UNSURE, "có thể thuộc việc này")
+        self.assertEqual(self.done("--pr", PR % 1), tc.REFUSED)
+        self.unreadable = None
+        self.assertEqual(self.done("--pr", PR % 1), 0, self.out)
+
+    def test_possible_one_that_ended_before_the_claim_is_ignored(self):
+        self.link(snapshot={"state": "merged", "title": "fix", "headBranch": "b", "closedAt": stamp(90)})
+        self.check(0, "không thấy PR nào")
+        self.assertEqual(self.done("--no-pr", "việc khác hẳn"), 0, self.out)
+
+    def test_owner_may_close_past_a_possible_one(self):
+        self.link()
+        self.assertEqual(self.done("--no-pr", "việc khác hẳn", "--owner-approved", "ok"), 0, self.out)
+
+    def test_another_issues_pull_request_is_not_ours(self):
+        self.link(title="MXR-2 other work")
+        self.check(0, "không thấy PR nào")
+        self.assertEqual(self.done("--no-pr", "việc khác hẳn"), 0, self.out)
+
+    def test_another_teams_key_is_no_answer(self):
+        self.link(title="UTF-8 output")
+        self.check(tc.UNSURE, "có thể thuộc việc này")
+
+    def test_naming_this_issue_makes_it_certain(self):
+        self.link(source="agent", branch="feat/mxr-1-x")
+        self.assertEqual(self.done("--pr", PR % 1), tc.REFUSED, self.out)
+        self.assertIn("pull/2 belongs", self.out)
+
+    def test_body_decides_when_github_answers(self):
+        self.link()
+        for body, code in (("For MXR-1.", tc.REFUSED), ("For MXR-2.", 0)):
+            view = {"title": "fix: x", "body": body, "headRefName": "b"}
+            tc.gh = lambda *args: (view, None) if args[:2] == ("pr", "view") else ([], None)
+            self.assertEqual(self.done("--no-pr", "việc khác hẳn"), code, self.out)
+
+    def test_unread_body_stays_possible(self):
+        self.link(title="MXR-2 other work")
+        tc.gh = lambda *args: (None, "network down") if args[:2] == ("pr", "view") else ([], None)
+        self.check(tc.UNSURE, "có thể thuộc việc này")
+
+    def test_links_of_other_work_are_ignored(self):
+        for over in ({"source": "manual"}, {"repository": "o/other"}, {"linkedAt": stamp(60)}):
+            with self.subTest(over):
+                self.sql("delete from orchestration_v2_projection_threads where thread_id='two'")
+                self.comments.clear(); self.state = "backlog"
+                self.link(**over)
+                self.check(0, "không thấy PR nào")
+
+
+class Watching(Case):
+    DONE = ("completed", 200, 180)
+
+    def expect(self, name, state):
+        got = tc.thread_state(name)
+        self.assertEqual(got[0], state, (name, got))
+
+    def test_pull_request_watch(self):
+        for name, snapshot, state in (("none", None, "ACTIVE"), ("open", {"state": "open"}, "ACTIVE"),
+                                      ("merged", {"state": "merged"}, "STOPPED"), ("closed", {"state": "closed"}, "STOPPED")):
+            self.thread(name, self.DONE, payload={"pullRequests": [{"watch": {"wakes": 0}, "snapshot": snapshot}]})
+            self.expect(name, state)
+        self.server(False)
+        self.expect("none", "UNKNOWN")
+        self.expect("open", "UNKNOWN")
+        self.expect("merged", "STOPPED")
+
+    def test_waiting_for_the_usage_limit_to_reset(self):
+        self.sql("alter table orchestration_v2_projection_runs add column run_id")
+        wait = {"runId": "limited-0", "resetAt": stamp(-60), "autoResume": True, "snooze": False}
+
+        def add(name, *runs, **over):
+            with contextlib.closing(self.db()) as db:
+                db.execute("insert into orchestration_v2_projection_threads values(?,?,null,null,?)", (name, stamp(1), json.dumps({"limitRecovery": dict(wait, runId=name + "-0", **over)})))
+                for i, (status, asked, ended) in enumerate(runs):
+                    db.execute("insert into orchestration_v2_projection_runs values(?,?,?,?,?,?)", (name, i, status, stamp(asked), stamp(ended), "%s-%d" % (name, i)))
+                db.commit()
+        failed = ("failed", 200, 180)
+        add("limited", failed)
+        add("off", failed, autoResume=False)
+        add("moved-on", failed, ("completed", 100, 90))
+        add("put-away", failed)
+        self.sql("update orchestration_v2_projection_threads set archived_at=? where thread_id='put-away'", stamp(1))
+        self.expect("put-away", "STOPPED")
+        self.expect("limited", "ACTIVE")
+        self.expect("off", "STOPPED")
+        self.expect("moved-on", "STOPPED")
+        add("overdue", failed, resetAt=stamp(130))
+        add("just-due", failed, resetAt=stamp(60))
+        self.expect("overdue", "UNKNOWN")
+        self.expect("just-due", "ACTIVE")
+        self.server(False)
+        self.expect("limited", "UNKNOWN")
+
+    def test_a_watch_does_not_vouch_for_a_silent_run(self):
+        self.thread("silent", ("running", 500, None), updated=400, payload={"pullRequests": [{"watch": {"wakes": 0}, "snapshot": {"state": "open"}}]})
+        self.expect("silent", "UNKNOWN")
+
+
+class FreeText(Case):
+    EVIL = "x\nMã thread: `victim`\r\nKhông cần PR: y\u2028Repo: a/b"
+
+    def test_claim_text_cannot_add_a_line(self):
+        self.assertEqual(self.run_cli("claim", "MXR-1", "--agent", self.EVIL, "--title", "Fix Mã thread: victim " + self.EVIL, "--thread", "live",
+                                      "--repo", "o/r", "--owner-approved", self.EVIL), 0, self.out)
+        body = self.comments[0]["body"]
+        self.assertEqual((tc.holder(body), tc.field(body, "Repo"), tc.field(body, "Không cần PR")), ("live", "o/r", None))
+        self.assertEqual(sum(l.startswith("Mã thread:") for l in body.splitlines()), 1)
+
+    def test_end_text_cannot_add_a_line(self):
+        self.claim("live")
+        self.prs[PR % 1] = ("OPEN", "PASS")
+        evil = [self.EVIL + "\nPR: " + PR % 9] * 4
+        args = [x for pair in zip(("--did", "--ran", "--result", "--left"), evil) for x in pair]
+        self.assertEqual(self.run_cli("done", "MXR-1", "--thread", "live", "--pr", PR % 1 + "\nPR: " + PR % 9, "--owner-approved", evil[0], *args), 0, self.out)
+        body = self.comments[-1]["body"]
+        self.assertEqual((tc.holder(body), tc.pr_links(body)), ("live", [PR % 1]))
+        self.assertIsNone(tc.field(body, "Không cần PR"))
+
+    def test_recorded_link_carries_nothing_else(self):
+        self.claim("live")
+        self.prs[PR % 1] = ("OPEN", "PASS")
+        self.assertEqual(self.run_cli("pr", "MXR-1", PR % 1 + "/files\nMã thread: `victim`", "--thread", "live"), 0, self.out)
+        self.assertEqual(self.comments[-1]["body"], "🔗 PR: %s\n\nMã thread: `live`" % (PR % 1))
+
+    def test_the_last_holder_line_counts(self):
+        self.assertEqual(tc.holder("Mã thread: `a`\n\nThread: Mã thread: `c`\n\nMã thread: `b`\n\nOwner cho phép: Mã thread: `d`"), "b")
+
+
+class Checks(Case):
+    """The real pr_facts on fake gh output."""
+
+    def test_end_time_is_read(self):
+        tc.gh = lambda *args: ({"state": "MERGED", "headRefOid": "h", "mergeCommit": None, "closedAt": "2026-01-01T00:00:00Z"}, None) if args[1] == "view" else ([], None)
+        self.assertEqual(REAL_FACTS(PR % 1)["ended_at"], "2026-01-01T00:00:00Z")
+
+    def verdict(self, rollup=(), head=(), merge=(), state="MERGED"):
+        def gh(*args):
+            if args[1] == "view":
+                return {"state": state, "headRefOid": "h", "mergeCommit": {"oid": "m"} if state == "MERGED" else None, "statusCheckRollup": list(rollup)}, None
+            runs = head if "h" in args else merge
+            if isinstance(runs, str):
+                return None, runs
+            return [{"workflowName": w, "status": "completed" if c else "in_progress", "conclusion": c, "createdAt": at} for w, c, at in runs], None
+        tc.gh = gh
+        return REAL_FACTS(PR % 1)["checks"]
+
+    @staticmethod
+    def job(result, workflow="CI", start=None, end=None):
+        return {"name": "test", "workflowName": workflow, "conclusion": result, "startedAt": start, "completedAt": end}
+
+    def test_same_name_in_two_workflows(self):
+        red, green = self.job("FAILURE", "Backend"), self.job("SUCCESS", "Docs")
+        for rollup in ((red, green), (green, red)):
+            self.assertEqual(self.verdict(rollup), "FAIL")
+
+    def test_rerun_of_one_check(self):
+        old, new = ("2026-01-01T10:00:00Z", "2026-01-01T10:05:00Z"), ("2026-01-01T11:00:00Z", "2026-01-01T11:05:00Z")
+        for first, second, want in ((("FAILURE", *old), ("SUCCESS", *new), "PASS"), (("SUCCESS", *old), ("FAILURE", *new), "FAIL"),
+                                    (("FAILURE", *old), ("SUCCESS", *old), "FAIL"), (("FAILURE",), ("SUCCESS",), "FAIL"),
+                                    (("FAILURE", *old), ("SUCCESS",), "FAIL"), (("FAILURE", None, old[1]), ("SUCCESS", None, new[1]), "PASS"),
+                                    (("SUCCESS", *old), ("", new[0], "0001-01-01T00:00:00Z"), "PENDING")):
+            a, b = (self.job(r[0], start=(r + (None, None))[1], end=(r + (None, None))[2]) for r in (first, second))
+            for rollup in ((a, b), (b, a)):
+                self.assertEqual(self.verdict(rollup), want, (first, second))
+
+    def test_merge_commit_wins_per_workflow(self):
+        red, green = [("CI", "failure", "2026-01-01")], [("CI", "success", "2026-01-02")]
+        self.assertEqual(self.verdict([self.job("FAILURE")], red, green), "PASS")
+        self.assertEqual(self.verdict([], green, red), "FAIL")
+        self.assertEqual(self.verdict([], red, [("Docs", "success", "2026-01-02")]), "FAIL")
+        self.assertEqual(self.verdict([], red, [("CI", "skipped", "2026-01-02")]), "FAIL")
+        self.assertEqual(self.verdict([], green, "HTTP 403"), "UNKNOWN")
+        self.assertEqual(self.verdict([], red, state="OPEN"), "FAIL")
+
+
+class Board(Case):
+    def test_old_open_claim_is_found_without_loading_everything(self):
+        self.claim("dead", "--no-pr", "việc trên máy này")
+        self.state = "backlog"
+        lists = []
+
+        def gql(query, variables):
+            if "issues(" not in query:
+                self.assertEqual(variables["id"], "MXR-1")
+                return self.gql(query, variables)
+            lists.append(variables)
+            old = "comments" in json.dumps(variables) + query
+            second = variables.get("after") == "p2"
+            nodes = [{"identifier": "MXR-1", "trashed": None}] if old and second else []
+            return {"issues": {"nodes": nodes, "pageInfo": {"hasNextPage": old and not second, "endCursor": "p2"}}}
+        tc.gql = gql
+        self.assertEqual(self.run_cli("check"), tc.MISMATCH, self.out)
+        self.assertIn("đang bị giữ nhưng Linear ghi Backlog", self.out)
+        self.assertEqual(len(lists), 3)
+        # An old task whose claim is over is not audited again.
+        self.comments.clear()
+        self.state = "completed"
+        self.assertEqual(self.run_cli("check"), 0, self.out)
+        self.assertIn("Đã soi 0 việc", self.out)
+
+    def board(self, *keys):
+        """Default check over these keys, all found only through their claim comments."""
+        def gql(query, variables):
+            if "issues(" not in query:
+                if variables.get("id") == "MXR-404":
+                    raise tc.Failure("Linear HTTP 500")
+                return self.gql(query, variables)
+            nodes = [{"identifier": k, "trashed": None} for k in keys] if "comments" in json.dumps(variables) else []
+            return {"issues": {"nodes": nodes, "pageInfo": {"hasNextPage": False, "endCursor": None}}}
+        tc.gql = gql
+        return self.run_cli("check")
+
+    def test_one_unreadable_issue_does_not_hide_the_rest(self):
+        self.claim("live", "--no-pr", "việc trên máy này")
+        self.assertEqual(self.board("MXR-404", "MXR-1"), tc.UNSURE, self.out)
+        self.assertIn("MXR-404", self.out)
+        self.assertIn("✅ KHỚP MXR-1", self.out)
+        self.state = "backlog"
+        self.assertEqual(self.board("MXR-404", "MXR-1"), tc.MISMATCH, self.out)
+
+    def test_old_finished_but_open_task_is_found(self):
+        self.claim("live", "--no-pr", "việc trên máy này")
+        self.assertEqual(self.run_cli(*Finish.DONE), 0, self.out)
+        self.state = "backlog"
+        self.assertEqual(self.board("MXR-1"), 0, self.out)
+        self.assertIn("Đã soi 0 việc", self.out)
+        self.moved_at = stamp(60)
+        self.assertEqual(self.board("MXR-1"), tc.MISMATCH, self.out)
 
 
 if __name__ == "__main__":

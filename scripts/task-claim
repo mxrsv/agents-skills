@@ -12,7 +12,7 @@ Linear is a coordination record, not proof of execution. `check` never writes, r
 cannot read is reported as UNKNOWN, never as fine or as stopped.
 
 release and done accept --owner-approved "<owner's words>" to act on a claim held by another thread; on done it also
-lets a task close with an unmerged pull request or red CI. claim accepts it when the issue is Doing with no record.
+lets a task close with an unmerged pull request or CI that is not green. claim accepts it when the issue is Doing with no record.
 The holder is the thread id: --thread, else $T3CODE_THREAD_ID, else $CLAUDE_CODE_SESSION_ID, else $CODEX_THREAD_ID.
 
 Exit: 0 yours / closed / board matches · 10 held by another thread · 11 not claimable (closed, or no record)
@@ -22,7 +22,10 @@ For claim, anything but 0 means: do not start the task.
 How it locks: round n of an issue has one fixed comment id, derived from (issue, n). Linear refuses a second
 comment with the same id, so of any number of simultaneous claims one wins (20 racers, 11 rounds, 2026-12-22).
 Linear does not document this. A release is a second comment, never a deletion: deleting a claim comment
-frees its id and breaks the lock.
+frees its id and breaks the lock. If release or done recorded the end but could not
+move the state, the same thread runs the same command again: it only moves the state, and only while Linear's state
+history shows no change since the record. After any change the task counts as reopened (exit 11), and old evidence
+cannot close it; an unreadable history is exit 1.
 
 Thread state comes from T3 Code's private database (read-only). It has no published schema, so any surprise in it
 yields UNKNOWN.
@@ -95,13 +98,25 @@ def load(key):
     claim = bodies.get(claim_id)
     issue["claimed_at"] = next((c["createdAt"] for c in comments if c["id"] == claim_id), None)
     issue["notes"] = [c for c in comments if issue["claimed_at"] and c["createdAt"] >= issue["claimed_at"]]
-    issue["last_end"] = bodies.get(comment_id(issue["id"], n - 1, "release")) if n > 1 else None
+    end_id = comment_id(issue["id"], n - 1, "release") if n > 1 else None
+    issue["last_end"] = bodies.get(end_id)
+    issue["ended_at"] = next((c["createdAt"] for c in comments if c["id"] == end_id), None)
     return issue, n, claim
 
 
-def holder(claim):
-    found = re.search(r"Mã thread: `?([^`\s]+)`?", claim or "")
-    return found.group(1) if found else None
+def moved_since_end(issue):
+    """Whether the state changed after the last end record. Raises Failure when Linear does not say.
+    Not issue.history: that leaves out changes made in the first minutes of an issue."""
+    data = gql("query($id:String!){issue(id:$id){stateHistory(last:1){nodes{startedAt endedAt state{name}}}}}", {"id": issue["id"]})
+    spans = data["issue"]["stateHistory"]["nodes"]
+    if not spans or spans[-1]["endedAt"] or (spans[-1]["state"] or {}).get("name") != issue["state"]["name"] or not issue["ended_at"]:
+        raise Failure("no current period in the state history of %s" % issue["identifier"])
+    return spans[-1]["startedAt"] >= issue["ended_at"]
+
+
+def holder(text):
+    found = re.findall(r"^Mã thread: `?([^`\s]+)`?", text or "", re.M)
+    return found[-1] if found else None
 
 
 def field(text, name):
@@ -111,6 +126,17 @@ def field(text, name):
 
 def one_line(text):
     return " ".join((text or "").split())
+
+
+def unescape(text):
+    """Linear may store punctuation with a markdown backslash."""
+    return re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", text or "")
+
+
+def pr_links(text):
+    """Pull requests on the lines that record one, also after Linear or a person rewrote the link."""
+    lines = re.findall(r"^(?:🔗 )?PR:.*$", text or "", re.M)
+    return list(dict.fromkeys(m.group(0) for line in lines for m in re.finditer(PR_URL, unescape(line))))
 
 
 def says_nothing(text):
@@ -181,6 +207,15 @@ def do_claim(a):
 def do_finish(a):
     issue, n, claim = load(a.issue)
     if not claim:
+        # Our own record without its move. Any later move means somebody reopened the task or took it elsewhere.
+        ended_by, target = ("done", "completed") if field(issue["last_end"], "Đã chạy") else ("release", "backlog")
+        if issue["state"]["type"] != target and holder(issue["last_end"]) == a.thread and ended_by == a.command:
+            if moved_since_end(issue):
+                print("REOPENED: %s ended %s ago and is %s again. Old evidence cannot close it; ask the owner, then claim it again."
+                      % (issue["identifier"], ago(age(issue["ended_at"])), issue["state"]["name"]))
+                return NOT_CLAIMABLE
+            print("The end of your claim is already recorded; only moving the state. What you passed now is not saved.")
+            return finish_move(a, n)
         print("NOTHING TO DO: %s has no open claim." % issue["identifier"])
         return NOT_CLAIMABLE
     if holder(claim) != a.thread and not a.owner_approved:
@@ -197,12 +232,36 @@ def do_finish(a):
     if a.owner_approved:
         text += "\n\nOwner cho phép: %s" % one_line(a.owner_approved)
     text += "\n\nMã thread: `%s`" % a.thread
-    # State first, record last: until the record exists nobody else can claim, so no state write can land late.
-    if a.command == "done":
-        move(issue, "completed", "Done")
-    else:
-        move(issue, "backlog", "Backlog")
-    add_comment(issue, n, "release", text)
+    # Record first, state second. The record's fixed id decides who ended this round, so whoever loses that race moves
+    # nothing. Until the state moves the task looks started without a claim, which nobody can claim without the owner.
+    # That needs a started task, so put a held one back there first; gathering evidence took time, so look again.
+    issue, now_n, claim = load(a.issue)
+    if claim and now_n == n:
+        if issue["state"]["type"] != "started":
+            move(issue, "started", "Doing")
+        if add_comment(issue, n, "release", text):
+            return finish_move(a, n + 1)
+        issue, _, claim = load(a.issue)
+    print("NOT RECORDED: this claim on %s was already ended by someone else; nothing was changed. %s" % (issue["identifier"], held_now(claim)))
+    return HELD if claim else NOT_CLAIMABLE
+
+
+def held_now(claim):
+    return "Held now by:\n%s" % claim if claim else "Nobody holds it now."
+
+
+def finish_move(a, n):
+    """Move the state after the end record, unless round n (the next one) has been claimed since."""
+    try:
+        issue, now_n, claim = load(a.issue)
+        if claim or now_n != n:
+            print("STATE LEFT ALONE: your record is on %s, but it was claimed again since. %s" % (issue["identifier"], held_now(claim)))
+            return HELD if claim else NOT_CLAIMABLE
+        move(issue, *(("completed", "Done") if a.command == "done" else ("backlog", "Backlog")))
+    except Failure as e:
+        print("ERROR: the end of the claim is recorded, but the state did not move: %s. State UNKNOWN: run the same command again, "
+              "it only moves the state." % e)
+        return 1
     print("%s: %s" % ("DONE" if a.command == "done" else "RELEASED", issue["identifier"]))
     return 0
 
@@ -218,19 +277,34 @@ def evidence(a, issue, claim):
         lines.append("%s: %s" % (name, value))
     if not a.pr and says_nothing(a.no_pr):
         problems.append("give --pr <url>, or --no-pr with the reason this task needs none")
-    known, sure = task_prs(issue, claim)
+    known, possible, sure = task_prs(issue, claim)
     listed = {parse_pr(u) for u in a.pr or []}
+    facts = [pr_facts(u) for u in a.pr or []]
+    merged = any(pr["state"] == "MERGED" and not before_claim(pr, issue) for pr in facts)
     for url in known:
-        if parse_pr(url) not in listed:
-            problems.append("%s belongs to this task but is not listed with --pr" % url)
-    if not sure and not a.owner_approved:
-        problems.append("could not look for this task's pull requests (UNKNOWN); try again")
-    for url in a.pr or []:
+        if parse_pr(url) in listed:
+            continue
         pr = pr_facts(url)
-        if not a.owner_approved:
+        if before_claim(pr, issue):
+            continue
+        if pr["state"] != "CLOSED":
+            problems.append("%s belongs to this task but is not listed with --pr" % url)
+        elif not merged and not a.owner_approved:
+            problems.append("%s was closed without merging, and no merged pull request is listed" % url)
+    if not a.owner_approved:
+        if not sure:
+            problems.append("could not look for this task's pull requests (UNKNOWN); try again")
+        for url in possible:
+            if parse_pr(url) not in listed and (not a.pr or pr_facts(url)["state"] not in ("MERGED", "CLOSED")):
+                problems.append("%s may belong to this task: record it with `task-claim pr` on the issue it belongs to, or close with --owner-approved" % url)
+        if a.pr and not merged and all(before_claim(pr, issue) for pr in facts):
+            problems.append("every listed pull request ended before this claim; list this round's, or use --no-pr with the reason")
+    for url, pr in zip(a.pr or [], facts):
+        abandoned = pr["state"] == "CLOSED" and merged
+        if not a.owner_approved and not abandoned:
             if pr["state"] != "MERGED":
                 problems.append("%s is %s, not merged" % (url, pr["state"]))
-            if pr["checks"] in ("FAIL", "PENDING"):
+            if pr["checks"] in ("FAIL", "PENDING", "UNKNOWN"):
                 problems.append("%s: CI is %s (%s)" % (url, pr["checks"], pr["why"]))
         lines.append("PR: %s (%s, CI lúc đóng: %s)" % (url, pr["state"], pr["checks"]))
     if not a.pr:
@@ -253,8 +327,11 @@ def do_pr(a):
 
 # ---- evidence from outside Linear ----
 
+PR_URL = r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)"
+
+
 def parse_pr(url):
-    found = re.match(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", url or "")
+    found = re.match(PR_URL, url or "")
     return (found.group(1).lower(), int(found.group(2))) if found else None
 
 
@@ -267,18 +344,51 @@ def gh(*args):
         return None, str(e)
 
 
+def before_claim(pr, issue):
+    """Merged or closed before this round was claimed, so it is neither its work nor its evidence."""
+    return bool(pr.get("ended_at") and issue["claimed_at"]) and pr["ended_at"][:19] < issue["claimed_at"][:19]
+
+
+def recorded_elsewhere(url, key):
+    """True when a record on another issue says the pull request is its own; False also when Linear cannot be read."""
+    try:
+        notes = pages("""query($text:String!,$after:String){comments(first:100,after:$after,filter:{body:{contains:$text}})
+            {nodes{body issue{identifier}} pageInfo{hasNextPage endCursor}}}""", {"text": "/pull/%d" % parse_pr(url)[1]}, "comments")
+    except Failure:
+        return False
+    return any(c["issue"] and c["issue"]["identifier"] != key and parse_pr(url) in map(parse_pr, pr_links(c["body"])) for c in notes)
+
+
 def pr_facts(url):
-    """state: OPEN MERGED CLOSED NOT_FOUND UNKNOWN; checks: PASS FAIL PENDING NONE UNKNOWN."""
+    """state: OPEN MERGED CLOSED NOT_FOUND UNKNOWN; checks: PASS FAIL PENDING NONE UNKNOWN; ended_at: when merged or closed."""
     ref = parse_pr(url)
     if not ref:
-        return {"url": url, "state": "NOT_FOUND", "checks": "UNKNOWN", "why": "not a pull request link"}
-    data, err = gh("pr", "view", str(ref[1]), "-R", ref[0], "--json", "state,headRefOid,mergeCommit,statusCheckRollup")
+        return {"url": url, "state": "NOT_FOUND", "checks": "UNKNOWN", "ended_at": None, "why": "not a pull request link"}
+    data, err = gh("pr", "view", str(ref[1]), "-R", ref[0], "--json", "state,closedAt,headRefOid,mergeCommit,statusCheckRollup")
     if err:
         missing = "Could not resolve to a" in err
-        return {"url": url, "state": "NOT_FOUND" if missing else "UNKNOWN", "checks": "UNKNOWN", "why": err[:160]}
+        return {"url": url, "state": "NOT_FOUND" if missing else "UNKNOWN", "checks": "UNKNOWN", "ended_at": None, "why": err[:160]}
     latest, unread = {}, None
+    groups = {"FAIL": ("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"),
+              "PENDING": ("PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS"), "PASS": ("SUCCESS", "NEUTRAL")}
+    worst_first = ("FAIL", "PENDING", "UNKNOWN", "PASS")
+
+    def keep(key, verdict, name, *times):
+        """Of the reruns of one check keep the newest; when the times do not tell, the worse one."""
+        if verdict == "SKIPPED":
+            return
+        group = next((g for g, words in groups.items() if verdict in words), "UNKNOWN")
+        times = ["" if (t or "").startswith("0001-") else t or "" for t in times]
+        if key in latest:
+            old_times, old_group = latest[key][:2]
+            order = {new > old for new, old in zip(times, old_times) if new and old and new != old}
+            if order == {False} or order != {True} and worst_first.index(old_group) <= worst_first.index(group):
+                return
+        latest[key] = (times, group, "%s %s" % (name, verdict.lower()))
+
+    merge = (data.get("mergeCommit") or {}).get("oid") if data["state"] == "MERGED" else None
     # Runs started by hand do not show on the pull request, so read the runs of its commits too.
-    for sha in (data["headRefOid"], (data.get("mergeCommit") or {}).get("oid")):
+    for sha in (data["headRefOid"], merge):
         if not sha:
             continue
         runs, err = gh("run", "list", "-R", ref[0], "--commit", sha, "--limit", "100", "--json", "workflowName,status,conclusion,createdAt")
@@ -286,24 +396,22 @@ def pr_facts(url):
             unread = err[:160]
             continue
         for r in runs:
-            key = (sha, r["workflowName"])
             verdict = (r["conclusion"] or "").upper() if r["status"] == "completed" else "PENDING"
-            if verdict != "SKIPPED" and r["createdAt"] >= latest.get(key, ("",))[0]:
-                latest[key] = (r["createdAt"], verdict, r["workflowName"])
+            keep((sha, r["workflowName"]), verdict, r["workflowName"], r["createdAt"])
     for c in data.get("statusCheckRollup") or []:
         name = c.get("name") or c.get("context") or "?"
         verdict = (c.get("conclusion") or c.get("state") or "PENDING").upper()
-        if verdict != "SKIPPED":
-            latest[("rollup", name)] = ("", verdict, name)
-    groups = {"FAIL": ("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"),
-              "PENDING": ("PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS"), "PASS": ("SUCCESS", "NEUTRAL")}
+        keep(("rollup", c.get("workflowName"), name), verdict, name, c.get("startedAt"), c.get("completedAt"))
+    # The merge commit is what shipped: a workflow that ran there replaces its own result on the head commit.
+    on_merge = {key[1] for key in latest if key[0] == merge and key[1]}
     seen = {}
-    for _, verdict, name in latest.values():
-        seen.setdefault(next((g for g, words in groups.items() if verdict in words), "UNKNOWN"), []).append("%s %s" % (name, verdict.lower()))
+    for key, (_, group, text) in latest.items():
+        if key[0] == merge or key[1] not in on_merge:
+            seen.setdefault(group, []).append(text)
     if unread:
         seen.setdefault("UNKNOWN", []).append(unread)
-    checks = next((g for g in ("FAIL", "PENDING", "UNKNOWN", "PASS") if g in seen), "NONE")
-    return {"url": url, "state": data["state"], "checks": checks, "why": "; ".join(sorted(set(seen.get(checks, ["no check ran"]))))}
+    checks = next((g for g in worst_first if g in seen), "NONE")
+    return {"url": url, "state": data["state"], "checks": checks, "ended_at": data.get("closedAt"), "why": "; ".join(sorted(set(seen.get(checks, ["no check ran"]))))}
 
 
 def t3_query(sql, *params):
@@ -351,7 +459,14 @@ def thread_state(thread):
             where kin.id<>? and r.status in ('running','starting','preparing','waiting','queued')""", thread, thread)[0][0]
         background = t3_query("""select count(*) from orchestration_v2_projection_turn_items where thread_id=? and type='command_execution'
             and status not in ('completed','failed','cancelled','interrupted','declined')""", thread)[0][0]
-        watching = any(p.get("watch") and (p.get("snapshot") or {}).get("state") == "open" for p in json.loads(payload).get("pullRequests") or [])
+        payload = json.loads(payload)
+        watching = any(p.get("watch") and (p.get("snapshot") or {}).get("state") not in ("merged", "closed") for p in payload.get("pullRequests") or [])
+        # T3 leaves limitRecovery behind when the thread moves on. It resumes only the run named there, while that is the
+        # last one and the thread is not put away.
+        recovery = payload.get("limitRecovery") or {}
+        put_away = archived or deleted or payload.get("settledOverride") == "settled"
+        resuming = recovery.get("autoResume") is True and not put_away and t3_query(
+            "select run_id from orchestration_v2_projection_runs where thread_id=? order by ordinal desc limit 1", thread) == [(recovery.get("runId"),)]
         if not runs:
             return "UNKNOWN", "thread chưa có lượt chạy nào"
         strange = {r[0] for r in runs[:5]} - set(ENDED) - set(LIVE) - {"queued", "rolled_back"}
@@ -359,7 +474,7 @@ def thread_state(thread):
             return "UNKNOWN", "trạng thái lạ: %s" % ", ".join(sorted(strange))
         live = [r for r in runs if r[0] in LIVE]
         queued = [r for r in runs if r[0] == "queued"]
-        if live or queued or asking or children:
+        if live or queued or asking or children or watching or resuming:
             if not t3_running():
                 return "UNKNOWN", "T3 Code đang tắt, trạng thái ghi lại có thể cũ"
             if asking:
@@ -368,13 +483,18 @@ def thread_state(thread):
                 return "ACTIVE", "đang chờ thread con"
             if live and age(updated) > 120:
                 return "UNKNOWN", "ghi là đang chạy nhưng im %s" % ago(age(updated))
-            if not live and age(queued[0][1]) > 60:
+            if queued and not live and age(queued[0][1]) > 60:
                 return "UNKNOWN", "có lượt xếp hàng từ %s trước" % ago(age(queued[0][1]))
+            if watching and not live:
+                return "ACTIVE", "đang canh PR"
+            if resuming and not live and not queued:
+                late = age(recovery["resetAt"])
+                if late > 120:
+                    return "UNKNOWN", "đáng lẽ tự chạy tiếp từ %s trước mà chưa chạy" % ago(late)
+                return "ACTIVE", "đang chờ hết giới hạn dùng rồi tự chạy tiếp"
             return "ACTIVE", "đang chạy"
         if background:
             return "UNKNOWN", "có lệnh chạy nền chưa rõ kết thúc"
-        if watching:
-            return "ACTIVE", "đang canh PR"
         last = next((r for r in runs if r[0] in ENDED), None)
         if not last or not last[2]:
             return "UNKNOWN", "không rõ lượt cuối kết thúc lúc nào"
@@ -384,32 +504,49 @@ def thread_state(thread):
         return "UNKNOWN", "không đọc được T3 Code: %s" % e
 
 
+def names_issue(pr, key):
+    """True when the pull request names this issue, False when it names only others of the same team, None when it names none."""
+    text = " ".join(pr.get(k) or "" for k in ("title", "body", "headRefName"))
+    named = {k.upper() for k in re.findall(r"(?<![\w-])%s-\d+" % re.escape(key.split("-")[0]), text, re.I)}
+    return key.upper() in named or (False if named else None)
+
+
 def task_prs(issue, claim):
-    """(urls, sure): recorded with `pr`, linked to the holder's thread since the claim, or naming the issue."""
-    urls, sure = [], True
-    for note in issue["notes"]:
-        urls += re.findall(r"^🔗 PR: <?\[?(https://github\.com/[^\s\]>)]+)", note["body"], re.M)
-    repo = field(claim, "Repo")
+    """(urls, possible, sure). urls are certain: recorded with `pr`, or naming the issue. possible ones are only linked to
+    the holder's thread since the claim; a thread may hold several issues, so they prove nothing."""
+    urls, possible, sure = [u for note in issue["notes"] for u in pr_links(note["body"])], [], True
+    key, repo = issue["identifier"], field(claim, "Repo")
     if repo:
-        repo = re.sub(r"[\[\]<>`]|\(.*\)", "", repo)
+        repo = re.sub(r"[\[\]<>`]|\(.*\)", "", unescape(repo))
+        found, err = gh("pr", "list", "-R", repo, "--state", "all", "--search", key, "--limit", "30", "--json", "url,title,body,headRefName")
+        if err:
+            sure = False
+        urls += [p["url"] for p in found or [] if names_issue(p, key)]
         try:
             row = t3_query("select payload_json from orchestration_v2_projection_threads where thread_id=?", holder(claim))
             for p in (json.loads(row[0][0]).get("pullRequests") or []) if row else []:
-                if p.get("source") == "created" and p["repository"].lower() == repo.lower() and p["linkedAt"][:19] >= issue["claimed_at"][:19]:
+                if p.get("source") not in ("created", "agent") or p["repository"].lower() != repo.lower() or p["linkedAt"][:19] < issue["claimed_at"][:19]:
+                    continue
+                if not parse_pr(p["url"]) or parse_pr(p["url"]) in map(parse_pr, urls):
+                    continue
+                pr, err = gh("pr", "view", str(parse_pr(p["url"])[1]), "-R", repo, "--json", "title,body,headRefName,closedAt")
+                if not isinstance(pr, dict):
+                    old = p.get("snapshot") or {}
+                    pr = {"title": old.get("title"), "headRefName": old.get("headBranch"), "closedAt": old.get("closedAt")}
+                if before_claim({"ended_at": pr.get("closedAt")}, issue):
+                    continue
+                named = names_issue(pr, key)
+                if named:
                     urls.append(p["url"])
+                elif (named is None or err) and not recorded_elsewhere(p["url"], key):
+                    possible.append(p["url"])
         except (sqlite3.Error, ValueError, KeyError, TypeError, AttributeError):
             sure = False
-        found, err = gh("pr", "list", "-R", repo, "--state", "all", "--search", issue["identifier"], "--limit", "30", "--json", "url,title,body,headRefName")
-        if err:
-            sure = False
-        for p in found or []:
-            if re.search(r"(?<![\w-])%s(?!\d)" % re.escape(issue["identifier"]), " ".join((p["title"], p["body"] or "", p["headRefName"])), re.I):
-                urls.append(p["url"])
-    return list({parse_pr(u): u for u in urls if parse_pr(u)}.values()), sure
+    return list({parse_pr(u): u for u in urls}.values()), possible, sure
 
 
 def audit(issue, claim):
-    bad, unknown, info = [], [], []
+    bad, unknown, info, possible = [], [], [], []
     state = issue["state"]
     if claim:
         activity, detail = thread_state(holder(claim) or "")
@@ -422,14 +559,22 @@ def audit(issue, claim):
             bad.append("thread giữ việc đã dừng, việc vẫn chưa đóng hay trả")
         elif activity == "UNKNOWN":
             unknown.append("không biết thread giữ việc còn chạy không")
-        urls, sure = task_prs(issue, claim)
+        urls, possible, sure = task_prs(issue, claim)
         needs_pr = not field(claim, "Không cần PR")
     else:
         end = issue["last_end"]
         activity = None
         if state["type"] == "started":
             bad.append("Linear ghi %s nhưng không thread nào giữ" % state["name"])
+            if end:
+                info.append("lần giữ trước đã ghi %s, có thể chưa chuyển trạng thái được" % ("xong" if field(end, "Đã chạy") else "trả việc"))
             return {"issue": issue, "bad": bad, "unknown": unknown, "info": info}
+        if state["type"] != "completed" and field(end, "Đã chạy"):
+            try:
+                if not moved_since_end(issue):
+                    bad.append("lần giữ trước đã ghi xong nhưng Linear vẫn ghi %s" % state["name"])
+            except Failure:
+                unknown.append("lần giữ trước đã ghi xong nhưng Linear ghi %s, và không đọc được lịch sử trạng thái" % state["name"])
         if state["type"] != "completed":
             return {"issue": issue, "bad": bad, "unknown": unknown, "info": info}
         if not field(end, "Đã chạy") or not field(end, "Kết quả"):
@@ -438,24 +583,33 @@ def audit(issue, claim):
             info.append("Agent khai: %s → %s" % (field(end, "Đã chạy"), field(end, "Kết quả")))
             if (field(end, "Chưa kiểm") or "").lower() not in ("không có", "none"):
                 info.append("Chưa kiểm: %s" % field(end, "Chưa kiểm"))
-        urls = [u for u in re.findall(r"^PR: <?\[?(https://github\.com/[^\s\]>)]+)", end or "", re.M)]
+        urls = pr_links(end)
         sure, needs_pr = True, False
         if end and not urls:
             info.append("không cần PR, nên chỉ có lời khai của agent")
     if not sure:
         unknown.append("không tìm được hết PR của việc này")
-    if needs_pr and not urls and sure:
+    unknown += ["PR #%d có thể thuộc việc này: thread giữ việc có nó nhưng nó không nhắc tới %s (%s)" % (parse_pr(u)[1], issue["identifier"], u) for u in possible]
+    facts = [pr_facts(u) for u in urls]
+    current = [p for p in facts if not before_claim(p, issue)]
+    if needs_pr and not current and not possible and sure:
         waited = age(issue["claimed_at"])
         text = "không thấy PR nào sau %s (có thể còn code chưa push)" % ago(waited)
         (bad if activity == "STOPPED" or waited > 240 else info).append(text)
     if claim and not needs_pr:
         info.append("việc này không cần PR: %s" % field(claim, "Không cần PR"))
-    facts = [pr_facts(u) for u in urls]
+    kept = [p for p in current if p["state"] != "CLOSED"]
+    merged = any(p["state"] == "MERGED" for p in facts)
     for pr in facts:
         name = "PR #%d" % parse_pr(pr["url"])[1]
-        info.append("%s %s, CI %s (%s)" % (name, pr["state"], pr["checks"], pr["why"]))
+        earlier = pr not in current
+        info.append("%s %s%s, CI %s (%s)" % (name, pr["state"], " từ trước lần giữ này" if earlier else "", pr["checks"], pr["why"]))
+        if earlier:
+            continue
         if pr["state"] == "UNKNOWN":
             unknown.append("không đọc được %s" % name)
+            continue
+        if pr["state"] == "CLOSED" and (claim or merged):
             continue
         if pr["checks"] == "FAIL":
             bad.append("%s có check đỏ" % name)
@@ -465,7 +619,7 @@ def audit(issue, claim):
             bad.append("Linear ghi %s nhưng %s chưa merge" % (state["name"], name))
         if claim and pr["state"] == "OPEN" and activity == "STOPPED":
             bad.append("%s đã có code nhưng việc vẫn bị giữ" % name)
-    if claim and facts and all(p["state"] == "MERGED" for p in facts) and state["type"] == "started":
+    if claim and kept and all(p["state"] == "MERGED" for p in kept) and state["type"] == "started":
         bad.append("PR đã merge hết nhưng Linear vẫn ghi %s" % state["name"])
     return {"issue": issue, "bad": bad, "unknown": unknown, "info": info}
 
@@ -477,25 +631,43 @@ def report(r):
     return "\n".join(lines)
 
 
+def pages(query, variables, root):
+    nodes, after = [], None
+    while True:
+        page = gql(query, dict(variables, after=after))[root]
+        nodes += page["nodes"]
+        if not page["pageInfo"]["hasNextPage"]:
+            return nodes
+        after = page["pageInfo"]["endCursor"]
+
+
+def find_issues(where):
+    found = pages("""query($where:IssueFilter!,$after:String){issues(first:100,after:$after,filter:$where)
+        {nodes{identifier trashed} pageInfo{hasNextPage endCursor}}}""", {"where": where}, "issues")
+    return [i["identifier"] for i in found if not i["trashed"]]
+
+
 def do_check(a):
     global READ_ONLY
     READ_ONLY = True
-    keys = a.issues
+    keys, old = list(a.issues), set()
     if not keys:
         since = (datetime.datetime.utcnow() - datetime.timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        keys, after = [], None
-        while True:
-            page = gql("""query($s:DateTimeOrDuration!,$after:String){issues(first:100,after:$after,filter:{or:[{state:{type:{eq:"started"}}},{updatedAt:{gte:$s}}]})
-                {nodes{identifier trashed} pageInfo{hasNextPage endCursor}}}""", {"s": since, "after": after})["issues"]
-            keys += [i["identifier"] for i in page["nodes"] if not i["trashed"]]
-            if not page["pageInfo"]["hasNextPage"]:
-                break
-            after = page["pageInfo"]["endCursor"]
+        keys = find_issues({"or": [{"state": {"type": {"eq": "started"}}}, {"updatedAt": {"gte": since}}]})
+        # A claim may be older than that and sit in any state. This also finds ended claims; those are dropped below.
+        old = set(find_issues({"comments": {"some": {"body": {"contains": "Mã thread:"}}}})) - set(keys)
+        keys += sorted(old)
 
     def one(key):
-        issue, _, claim = load(key)
-        quiet = not claim and issue["state"]["type"] not in ("started", "completed") and not a.issues
-        return None if quiet else audit(issue, claim)
+        try:
+            issue, _, claim = load(key)
+        except Failure as e:
+            return {"issue": {"identifier": key, "title": "", "state": {"name": "UNKNOWN"}}, "bad": [], "unknown": ["không đọc được việc này: %s" % e], "info": []}
+        if a.issues or claim or key not in old and issue["state"]["type"] in ("started", "completed"):
+            return audit(issue, claim)
+        # Neither held nor in the usual scope: worth a line only when its last holder finished it and the board disagrees.
+        result = audit(issue, claim) if issue["state"]["type"] != "completed" and field(issue["last_end"], "Đã chạy") else None
+        return result if result and (result["bad"] or result["unknown"]) else None
 
     with concurrent.futures.ThreadPoolExecutor(6) as pool:
         results = [r for r in pool.map(one, keys) if r]
@@ -523,10 +695,14 @@ def main(argv=None):
     p.add_argument("--owner-approved", metavar="WORDS")
     p.add_argument("--thread", default=os.environ.get("T3CODE_THREAD_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID"))
     a = p.parse_args(argv)
+    # Comments are read back line by line, so no value may bring a line, or a second link, of its own.
+    for name in ("agent", "title", "no_pr", "note", "did", "ran", "result", "left", "owner_approved"):
+        setattr(a, name, one_line(getattr(a, name)))
+    a.pr = [re.match(PR_URL, u).group(0) if parse_pr(u) else one_line(u) for u in a.pr or []]
     if a.command == "pr":
         if len(a.issues) != 2 or not parse_pr(a.issues[1]):
             p.error("pr needs an issue and a GitHub pull request link")
-        a.url = a.issues.pop()
+        a.url = re.match(PR_URL, a.issues.pop()).group(0)
     for i, text in enumerate(a.issues):
         key = re.search(r"\b[A-Za-z][A-Za-z0-9]*-\d+\b", text.split("/issue/")[-1])
         if not key:
@@ -539,7 +715,7 @@ def main(argv=None):
     if a.command == "claim":
         if bool(a.repo) == (not says_nothing(a.no_pr)):
             p.error('claim needs --repo owner/name, or --no-pr "<why>" when the task needs no pull request')
-        if a.repo and not re.match(r"^[\w.-]+/[\w.-]+$", a.repo):
+        if a.repo and not re.match(r"[\w.-]+/[\w.-]+\Z", a.repo):
             p.error("--repo is owner/name")
     if a.command == "release" and says_nothing(a.note):
         p.error("release needs --note with where the work stopped")
