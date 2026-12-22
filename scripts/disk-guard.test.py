@@ -298,7 +298,125 @@ class Case(unittest.TestCase):
             self.write(self.control + "/src/new.js")
             return found
         g.survey = then_edit
-        self.assertEqual(g.clean(True), 0)
+        self.assertEqual(g.clean(True), (0, 0))
+        self.assertTrue(self.has(self.control, "node_modules"))
+
+    def test_files_made_by_hand_deeper_down(self):
+        spots = ["target/debug/findings.md", "target/release/wallet.json", "target/compare-linux/x", "target/tmp/x", "target/aarch64-apple-notes",
+                 ".build/artifacts/shot.png", ".build/plan.app", ".build/debug/a/notes.txt", "node_modules/notes", ".next/notes.md"]
+        trees = [self.tree("t%d" % i) for i in range(len(spots))]
+        for t, spot in zip(trees, spots):
+            for mark in ("target/CACHEDIR.TAG", ".build/build.db", ".next/BUILD_ID"):
+                self.write(t + "/" + mark)
+            self.write(t + "/" + spot)
+        c = self.control  # what the tools themselves write must not keep a folder
+        for f in ("target/CACHEDIR.TAG", "target/debug/build/a/out/README.md", "node_modules/m/README.md", ".build/build.db", ".build/App.app/Contents/Info.plist",
+                  ".build/App.app/Contents/Resources/icon.png", ".build/checkouts/Dep/README.md", ".build/debug/swift-version--58304C5D6DBC2206.txt", ".build/arm64-apple-macosx/debug/App_App.bundle/a.png"):
+            self.write(c + "/" + f)
+        self.age()
+        self.cleans_only_control(*[t + "/" + s for t, s in zip(trees, spots)])
+        self.assertFalse(self.has(c, "target") or self.has(c, ".build"))
+
+    def test_links_from_locked_and_scratch_checkouts_and_made_late(self):
+        a, b, late, l = self.tree("a"), self.tree("b"), self.tree("late"), self.tree("locked")
+        shutil.rmtree(l + "/node_modules")
+        os.symlink(a + "/node_modules", l + "/node_modules")
+        self.git("worktree", "lock", l)
+        self.git("init", "-q", self.root + "/scratch/clone")
+        os.symlink(b + "/node_modules", self.root + "/scratch/clone/node_modules")
+        self.age()
+        g = self.module()
+        real = g.survey
+        def then_link():
+            found = real()
+            os.symlink(late + "/node_modules", self.repo + "/src/late")
+            return found
+        g.survey = then_link
+        g.clean(True)
+        self.assertFalse(self.has(self.control, "node_modules"))
+        for t in (a, b, late):
+            self.assertTrue(self.has(t, "node_modules/m/lib/i.js"), t)
+
+    def test_an_agent_that_works_from_the_main_checkout(self):
+        ran, stood, listed = self.tree("ran"), self.tree("stood"), self.tree("listed")
+        self.age()
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        lines = [{"type": "assistant", "command": "cd %s && ls" % ran, "timestamp": now}, {"type": "user", "cwd": stood + "/src", "timestamp": now},
+                 {"type": "user", "stdout": listed, "cwd": self.repo, "timestamp": now},
+                 {"type": "assistant", "command": "cd " + listed, "timestamp": "2020-01-01T00:00:00.000Z"}]
+        self.write(self.root + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", self.repo) + "/s/subagents/x.jsonl",
+                   "\n".join(json.dumps(l, separators=(",", ":")) for l in lines))
+        self.cleans_only_control(ran + "/node_modules", stood + "/node_modules")
+        self.assertFalse(self.has(listed, "node_modules"))
+
+    def test_folders_set_aside_come_back_after_a_cut_off_clean(self):
+        self.modules(self.control + "/web")
+        self.write(self.control + "/web/package.json")
+        busy = self.tree("busy")
+        self.age()
+        g = self.module()
+        def cut(*_):
+            raise SystemExit(143)
+        real, g.in_use, g.os.rename, rename = g.in_use, cut, g.os.rename, os.rename
+        with self.assertRaises(SystemExit):
+            g.remove(busy, [busy + "/node_modules"])
+        self.assertTrue(self.has(busy, "node_modules/m/lib/i.js"))
+        g.in_use = real
+        base = self.repo + "/.git/worktrees/control/disk-guard-aside-7"
+        rename(self.control + "/node_modules", base + "0")
+        self.write(base + "from.json", json.dumps({base + "0": self.control + "/node_modules"}))
+        g.leftovers(self.control)
+        self.assertTrue(self.has(self.control, "node_modules/m/lib/i.js"))
+        self.assertEqual([n for n in os.listdir(self.repo + "/.git/worktrees/control") if "aside" in n], [])
+
+    def test_one_failed_put_back_does_not_strand_the_rest(self):
+        for w in ("web", "api"):
+            self.modules(self.control + "/" + w)
+            self.write(self.control + "/" + w + "/package.json")
+        self.age()
+        g = self.module()
+        folders = [self.control + p + "/node_modules" for p in ("/web", "/api", "")]
+        def gone(*_):
+            shutil.rmtree(self.control + "/web")
+            return True
+        g.in_use = gone
+        self.assertEqual(g.remove(self.control, folders), [])
+        self.assertTrue(self.has(folders[1]) and self.has(folders[2]))
+        self.assertIn("could not put back", self.log())
+
+    def test_a_clone_in_an_unmarked_build_folder_and_a_key_beside_a_clone(self):
+        a, b = self.tree("a"), self.tree("b")
+        self.git("init", "-q", a + "/target/clone")
+        self.write(b + "/target/CACHEDIR.TAG")
+        self.git("init", "-q", b + "/target/debug/clone")
+        self.write(b + "/target/debug/z/x-keypair.json")
+        self.age()
+        self.cleans_only_control(a + "/node_modules", b + "/node_modules", b + "/target/debug/z/x-keypair.json")
+
+    def test_partial_failures_are_counted_and_told(self):
+        stuck = self.tree("stuck")
+        self.write(self.root + "/free", "30")
+        self.write(self.root + "/.disk-guard/approved")
+        self.age()
+        f = stuck + "/node_modules/m/lib/i.js"
+        subprocess.run(["chflags", "uchg", f], check=True)
+        try:
+            self.guard("check")
+        finally:
+            subprocess.run("chflags -R nouchg '%s'" % self.root, shell=True, check=True)
+        self.assertFalse(self.has(self.control, "node_modules"))
+        self.assertIn("TOLD OWNER: Co 1 cho khong don duoc", self.log())
+
+    def test_a_sandboxed_lsof_and_a_lost_test_record_stop_the_clean(self):
+        self.age()
+        g = self.module()
+        real = g.run
+        g.run = lambda *c, **k: "p1\nn/usr/lib/x\np2\nn/tmp" if "lsof" in c[0] else real(*c, **k)
+        with self.assertRaises(RuntimeError):
+            g.clean(True)
+        self.write(self.root + "/.load-guard/state.json", "{}")
+        self.write(self.root + "/.load-guard/state.bad")
+        self.guard("clean", "--all", "--owner-said-yes")
         self.assertTrue(self.has(self.control, "node_modules"))
 
     def test_two_cleans_at_once(self):

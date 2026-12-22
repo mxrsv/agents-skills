@@ -108,8 +108,12 @@ class State:
             with open(HOME + "/state.json") as f:
                 self.d = json.load(f)
             assert all(isinstance(self.d.get(k, {}), dict) for k in ("runs", "waiting", "sizes", "used"))
+        except FileNotFoundError:
+            self.d = {}
         except (OSError, ValueError, AssertionError, AttributeError):
             self.d = {}
+            if self.held:
+                os.replace(HOME + "/state.json", HOME + "/state.bad")  # disk-guard.py must know that "used" is gone
         for k in ("runs", "waiting", "sizes", "used"):
             self.d.setdefault(k, {})
         self.d["used"] = {k: t for k, t in self.d["used"].items() if time.time() - t < 14 * 86400}
