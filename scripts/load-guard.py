@@ -174,6 +174,16 @@ def admit(pid, tool, args):
     return 0
 
 
+def look_at_disk():
+    """Agents fill the disk while they work, and unlike a launchd job they may read ~/Documents: check it from here."""
+    stamp = HOME + "/disk-checked"
+    if ONLY or (os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < 3600):
+        return
+    open(stamp, "w").close()
+    subprocess.Popen(["/usr/bin/nice", "-n", "15", "/usr/bin/python3", os.path.join(os.path.dirname(os.path.abspath(__file__)), "disk-guard.py"), "check"],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 def output_file(pid):
     fields = out("/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "1", "-Ftn").splitlines()
     return next((f[1:] for f in fields if f[0] == "n"), None) if "tREG" in fields else None
@@ -248,7 +258,12 @@ def status():
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else ""
     if what == "admit":
-        sys.exit(admit(int(sys.argv[2]), sys.argv[3], sys.argv[4:]))
+        code = admit(int(sys.argv[2]), sys.argv[3], sys.argv[4:])
+        try:
+            look_at_disk()
+        except OSError:
+            pass
+        sys.exit(code)
     if what not in ("watch", "status"):
         sys.exit(__doc__)
     {"watch": watch, "status": status}[what]()
