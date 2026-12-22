@@ -433,7 +433,19 @@ def finish_move(a, n):
               "it only moves the state." % e)
         return 1
     print("%s: %s" % ("DONE" if a.command == "done" else "RELEASED", issue["identifier"]))
+    if a.command == "done":
+        print(owner_report(issue))
     return 0
+
+
+def owner_report(issue):
+    """The lines the owner needs in chat to close the thread, taken from the record and not from this call's flags."""
+    end = unescape(issue["last_end"])
+    return ("REPORT: the owner reads only the chat. Put these lines in your reply, filling in the <choices>:\n"
+            "✅ %s Done: %s\nChưa kiểm: %s\nBro duyệt: <rồi | chưa, cần thử gì>\n"
+            "Đóng thread: <được | chưa, còn việc gì>\n"
+            "\"được\" only when this thread has no other open task, no unsaved work, nothing running and no question for the owner."
+            % (issue["identifier"], field(end, "Đã làm"), field(end, "Chưa kiểm")))
 
 
 def evidence(a, issue, claim):

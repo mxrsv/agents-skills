@@ -536,6 +536,20 @@ class Finish(Case):
             self.assertEqual(self.run_cli(*command), 0, self.out)
             self.assertEqual((self.state, len(self.comments)), (state, 2))
 
+    def test_done_hands_over_a_report_for_the_owner(self):
+        self.half(*self.DONE)
+        self.assertNotIn("REPORT", self.out)
+        self.assertEqual(self.run_cli(*self.DONE), 0, self.out)
+        ended = self.comments[-1]["body"]
+        self.assertIn("✅ MXR-1 Done: %s" % tc.field(ended, "Đã làm"), self.out)
+        self.assertIn("Chưa kiểm: %s" % tc.field(ended, "Chưa kiểm"), self.out)
+        self.assertIn("Đóng thread:", self.out)
+
+    def test_release_is_not_reported_as_done(self):
+        self.claim("live", "--no-pr", "việc trên máy này")
+        self.assertEqual(self.run_cli(*self.RELEASE), 0, self.out)
+        self.assertNotIn("REPORT", self.out)
+
     def test_rerun_after_the_reply_of_the_record_was_lost(self):
         self.claim("live", "--no-pr", "việc trên máy này")
 
