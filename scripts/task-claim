@@ -8,7 +8,7 @@
   task-claim claim   MXR-51 --agent "Claude Code" [--title "<thread title>"] (--repo owner/name | --no-pr "<why>")
   task-claim pr      MXR-51 <pull request url>              record a pull request of this task
   task-claim status  MXR-51
-  task-claim release MXR-51 --note "<where it stopped>"     stopped early: back to Backlog
+  task-claim release MXR-51 --note "<where it stopped>"     put down or handed over: back to Backlog
   task-claim done    MXR-51 --did "..." --ran "..." --result "..." --left "..." (--pr <url>... | --no-pr "<why>")
   task-claim verify  MXR-51 <the same evidence as done> --try "<what the owner opens or presses, and what counts as a pass>"
   task-claim watch   MXR-51 <the same evidence as done> --until YYYY-MM-DD --pass-when "<what must have happened by then>"
@@ -24,6 +24,8 @@ how to code it. The spec holds requirements, Linear holds progress: on conflict 
 
 verify is for merged work the owner can see or try: it moves to Verify and stays yours. Their ok: done. A fault: claim it
 again, which moves it back to Doing. Work with nothing to see or try goes straight to done.
+Half done and waiting for the owner's answer: keep the claim, the task stays in Doing. release only what you put down or
+hand over. `check` calls a quiet thread's task abandoned after a day.
 watch is for work already running whose effect only time can show: Watching until that day, also set as the due date. Passed:
 done with what was seen. Failed: claim it again. `check` flags a day that has come. With --owner-approved, verify and watch
 also move a task another thread holds; that thread keeps it.
@@ -62,6 +64,7 @@ PROJECTS_FILE = os.path.expanduser("~/.claude/linear-projects.json")
 RULE_SINCE = "2026-12-22T07:00:00Z"  # older pull requests predate the rule that every task is registered
 T3_DATA = os.path.expanduser("~/.t3/userdata")
 READ_ONLY = False
+REST_MINUTES = 1440  # how long a quiet thread may wait for the owner before check calls its task abandoned
 VERIFY, WATCHING = "Verify", "Watching"
 WAITING = {VERIFY: "Bấm thử", WATCHING: "Theo dõi tới"}  # column: the line its note must have
 
@@ -394,7 +397,7 @@ def do_claim(a):
     for _, text in gaps(issue):
         print(text)
     print("Before your final reply: test the \"Xong khi\" yourself, then run verify when the owner can see or try the result, watch when only time can tell, "
-          "done when there is nothing to see, or release --note if it is not finished.")
+          "done when there is nothing to see, or release --note when you put it down. Waiting for the owner: keep it.")
     return 0
 
 
@@ -711,7 +714,8 @@ LIVE = ("running", "starting", "preparing", "waiting")
 
 
 def thread_state(thread):
-    """(ACTIVE | STOPPED | UNKNOWN, detail). STOPPED only when every signal says so."""
+    """(ACTIVE | RESTING | STOPPED | UNKNOWN, detail). RESTING: its last turn ended well within REST_MINUTES, so it may
+    wait for the owner. STOPPED only when every signal says so."""
     try:
         rows = t3_query("select updated_at, archived_at, deleted_at, payload_json from orchestration_v2_projection_threads where thread_id=?", thread)
         if not rows:
@@ -765,6 +769,8 @@ def thread_state(thread):
         if not last or not last[2]:
             return "UNKNOWN", "không rõ lượt cuối kết thúc lúc nào"
         where = ", thread đã xoá" if deleted else ", thread đã cất" if archived else ""
+        if last[0] == "completed" and not put_away and age(last[2]) < REST_MINUTES:
+            return "RESTING", "có thể đang chờ bro, xong lượt cuối %s trước" % ago(age(last[2]))
         return "STOPPED", "%s %s trước%s" % (ENDED[last[0]], ago(age(last[2])), where)
     except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError, KeyError) as e:
         return "UNKNOWN", "không đọc được T3 Code: %s" % e
@@ -873,7 +879,7 @@ def audit(issue, claim):
     if needs_pr and not current and not possible and sure:
         waited = age(issue["claimed_at"])
         text = "không thấy PR nào sau %s (có thể còn code chưa push)" % ago(waited)
-        (bad if activity == "STOPPED" or waited > 240 else info).append(text)
+        (bad if activity == "STOPPED" or waited > 240 and activity != "RESTING" else info).append(text)
     if claim and not needs_pr:
         info.append("việc này không cần PR: %s" % (field(claim, "Không cần PR") or field(note, "Không cần PR")))
     kept = [p for p in current if p["state"] != "CLOSED"]

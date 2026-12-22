@@ -35,7 +35,8 @@ class Case(unittest.TestCase):
         self.ended, self.elsewhere, self.unreadable, self.seen_state = {}, [], None, None
         tc.gql, tc.gh, tc.pr_facts = self.gql, self.gh, self.facts
         self.thread("live", ("running", 5, None))
-        self.thread("dead", ("completed", 200, 180))
+        self.thread("dead", ("completed", 3200, 3180))
+        self.thread("resting", ("completed", 400, 380))
 
     @property
     def state(self):
@@ -160,6 +161,39 @@ class Threads(Case):
         self.expect("dead", "UNKNOWN")
         os.remove(self.dir.name + "/statev2.sqlite")
         self.expect("dead", "UNKNOWN")
+
+
+class Resting(Case):
+    """A turn that ended is not a task put down: the thread may wait for the owner's answer."""
+    def test_waiting_for_the_owner_is_no_mismatch_for_a_day(self):
+        self.claim("resting")
+        self.backdate(300)
+        self.check(0, "✅ KHỚP", "Thread RESTING", "không thấy PR nào")
+
+    def test_open_pull_request_while_resting_is_fine(self):
+        self.claim("resting")
+        self.prs[PR % 1] = ("OPEN", "PASS")
+        self.run_cli("pr", "MXR-1", PR % 1, "--thread", "resting")
+        self.check(0, "✅ KHỚP")
+
+    def test_merged_work_left_in_doing_is_still_flagged(self):
+        self.claim("resting")
+        self.prs[PR % 1] = ("MERGED", "PASS")
+        self.run_cli("pr", "MXR-1", PR % 1, "--thread", "resting")
+        self.check(tc.MISMATCH, "PR đã merge hết")
+
+    def test_only_a_finished_recent_open_thread_rests(self):
+        self.expect_state("resting", "RESTING")
+        self.thread("day-old", ("completed", 1500, 1445))
+        self.thread("failed", ("failed", 60, 50))
+        self.thread("settled", ("completed", 60, 50), payload={"settledOverride": "settled"})
+        self.thread("archived", ("completed", 60, 50))
+        self.sql("update orchestration_v2_projection_threads set archived_at=? where thread_id='archived'", stamp())
+        for name in ("day-old", "failed", "settled", "archived", "dead"):
+            self.expect_state(name, "STOPPED")
+
+    def expect_state(self, name, state):
+        self.assertEqual(tc.thread_state(name)[0], state, name)
 
 
 class Done(Case):
@@ -988,13 +1022,13 @@ class Watching(Case):
 
     def test_pull_request_watch(self):
         for name, snapshot, state in (("none", None, "ACTIVE"), ("open", {"state": "open"}, "ACTIVE"),
-                                      ("merged", {"state": "merged"}, "STOPPED"), ("closed", {"state": "closed"}, "STOPPED")):
+                                      ("merged", {"state": "merged"}, "RESTING"), ("closed", {"state": "closed"}, "RESTING")):
             self.thread(name, self.DONE, payload={"pullRequests": [{"watch": {"wakes": 0}, "snapshot": snapshot}]})
             self.expect(name, state)
         self.server(False)
         self.expect("none", "UNKNOWN")
         self.expect("open", "UNKNOWN")
-        self.expect("merged", "STOPPED")
+        self.expect("merged", "RESTING")
 
     def test_waiting_for_the_usage_limit_to_reset(self):
         self.sql("alter table orchestration_v2_projection_runs add column run_id")
@@ -1015,7 +1049,7 @@ class Watching(Case):
         self.expect("put-away", "STOPPED")
         self.expect("limited", "ACTIVE")
         self.expect("off", "STOPPED")
-        self.expect("moved-on", "STOPPED")
+        self.expect("moved-on", "RESTING")
         add("overdue", failed, resetAt=stamp(130))
         add("just-due", failed, resetAt=stamp(60))
         self.expect("overdue", "UNKNOWN")
