@@ -875,7 +875,7 @@ def audit(issue, claim):
         text = "không thấy PR nào sau %s (có thể còn code chưa push)" % ago(waited)
         (bad if activity == "STOPPED" or waited > 240 else info).append(text)
     if claim and not needs_pr:
-        info.append("việc này không cần PR: %s" % field(claim, "Không cần PR"))
+        info.append("việc này không cần PR: %s" % (field(claim, "Không cần PR") or field(note, "Không cần PR")))
     kept = [p for p in current if p["state"] != "CLOSED"]
     merged = any(p["state"] == "MERGED" for p in facts)
     for pr in facts:

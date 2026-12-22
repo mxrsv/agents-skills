@@ -813,6 +813,11 @@ class Watch(Case):
         self.assertEqual(self.watch("--pass-when", "ok"), tc.REFUSED, self.out)
         self.assertEqual((self.state, len(self.comments)), ("started", 1))
 
+    def test_check_gives_the_reason_for_no_pull_request(self):
+        self.claim("live")
+        self.assertEqual(self.watch(), 0, self.out)
+        self.check(0, "không cần PR: commit thẳng main")
+
     def test_quiet_until_the_date_then_flagged(self):
         self.watching("dead")
         self.check(0, "✅ KHỚP", "theo dõi tới %s" % self.UNTIL, self.PASS)
