@@ -204,7 +204,7 @@ Under the [documentation rules](rules/docs.md), the conversation supplies goals 
 | [`kyant-intent`](skills/kyant-intent/SKILL.md)                                      | Owner states the problem first, then proposals beyond the ask, each with its cheapest test |
 | [`grilling`](skills/grilling/SKILL.md) | Stress-test a plan in rounds; each decision is the owner's call, a shared call or the agent's |
 | [`second-opinion`](skills/second-opinion/SKILL.md) | A model from another vendor challenges a proposal before the owner decides; the owner sees only what changed and what still differs, quoted (trial v1) |
-| [`tong-quan`](skills/tong-quan/SKILL.md) | Private Vietnamese overview page of a repo (`TONG-QUAN.html` from a fixed template, kept out of git via `.git/info/exclude`), regenerated only when a source doc changed, opened in the browser |
+| [`overview`](skills/overview/SKILL.md) | Private Vietnamese overview page of a repo (`TONG-QUAN.html` from a fixed template, kept out of git via `.git/info/exclude`), regenerated only when a source doc changed, opened in the browser |
 
 ### Review, testing & verification
 

@@ -1,6 +1,6 @@
 ---
-name: tong-quan
-description: Build, refresh and open a private Vietnamese overview of the current repo (TONG-QUAN.html in the primary checkout, hidden from git through .git/info/exclude) from its English AGENTS.md, PRODUCT.md, DESIGN.md, internals docs, active specs and repo rules. Use when the owner says "tổng quan", "tong-quan", "/tong-quan", asks in Vietnamese what a project is, what its rules say or what is in progress, or wants to read project docs in Vietnamese. Regenerates only when a source doc changed. Never commits or pushes the overview.
+name: overview
+description: Build, refresh and open a private Vietnamese overview of the current repo (TONG-QUAN.html in the primary checkout, hidden from git through .git/info/exclude) from its English AGENTS.md, PRODUCT.md, DESIGN.md, internals docs, active specs and repo rules. Use when the owner says "tổng quan", "overview", "/overview", asks in Vietnamese what a project is, what its rules say or what is in progress, or wants to read project docs in Vietnamese. Regenerates only when a source doc changed. Never commits or pushes the overview.
 effort: medium
 ---
 
@@ -19,14 +19,14 @@ The owner rarely reads English project docs. This skill gives one Vietnamese pag
 
 ## Procedure
 
-`S=~/.claude/skills/tong-quan/scripts/state.sh`
+`S=~/.claude/skills/overview/scripts/state.sh`
 
 1. Run `bash $S [repo-path]` (default: current directory).
    - `ERROR=not-a-git-repo`, or a `NESTED` block while the start folder is a container of other repos: list those repos, recommend one, and wait for the owner's pick.
    - `STATUS=fresh` and the owner did not ask to rebuild: go to step 6.
 2. Run `bash $S --exclude <REPO>`. Stop if it prints `EXCLUDED=no` or a `WARNING`.
 3. Read every source listed by `sources()` in the script, plus `git log --oneline -15` for recent work. Read code only to confirm a claim the docs make unclear. For `stale`, read the previous page and the `CHANGED` files to write the "Có gì mới" section.
-4. Write the body fragment to `${TMPDIR:-/tmp}/tong-quan-body.html`, then run `bash $S --build ${TMPDIR:-/tmp}/tong-quan-body.html <REPO>`.
+4. Write the body fragment to `${TMPDIR:-/tmp}/overview-body.html`, then run `bash $S --build ${TMPDIR:-/tmp}/overview-body.html <REPO>`.
 5. Run `bash $S --verify <REPO>` and fix every `BROKEN` line. Re-run step 1 and confirm `STATUS=fresh`.
 6. Open the page with `~/.claude/scripts/open-in-browser.sh <TARGET>` when the owner is attended (a plain `open` sends `.html` to a non-browser app on this Mac). Report the file link, the status before the run and, when stale, the changed sources. Confirm `git -C <REPO> status --porcelain` does not list `TONG-QUAN.html`.
 
@@ -55,7 +55,7 @@ The body is everything inside `<div class="page">`. Links are relative to the re
 ```html
 <header>
   <h1>TinySift</h1>
-  <p class="meta">Tạo ngày 2026-12-18 từ commit <code>c3dfacf</code>. Đừng sửa tay, gọi /tong-quan để tạo lại.</p>
+  <p class="meta">Tạo ngày 2026-12-18 từ commit <code>c3dfacf</code>. Đừng sửa tay, gọi /overview để tạo lại.</p>
   <p class="private">Chỉ nằm trên máy bro: giấu bằng <code>.git/info/exclude</code>, không commit, không push.</p>
 </header>
 <nav class="toc" aria-label="Mục lục"><a href="#la-gi">Là gì</a> <!-- one link per section present --></nav>

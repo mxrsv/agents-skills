@@ -40,7 +40,7 @@ case "$MODE" in
 exclude)
   EXCL="$(git -C "$PRIMARY" rev-parse --path-format=absolute --git-common-dir)/info/exclude"
   mkdir -p "$(dirname "$EXCL")"; touch "$EXCL"
-  grep -qxF "/$FILE" "$EXCL" || printf '\n# Private Vietnamese overview (tong-quan skill), never committed\n/%s\n' "$FILE" >> "$EXCL"
+  grep -qxF "/$FILE" "$EXCL" || printf '\n# Private Vietnamese overview (overview skill), never committed\n/%s\n' "$FILE" >> "$EXCL"
   if git -C "$PRIMARY" check-ignore -q "$FILE"; then echo "EXCLUDED=yes $EXCL"; else echo "EXCLUDED=no $EXCL"; exit 1; fi
   if git -C "$PRIMARY" ls-files --error-unmatch "$FILE" >/dev/null 2>&1; then
     echo "WARNING=$FILE is already tracked by git; exclude does not untrack it"; exit 1
