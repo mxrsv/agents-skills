@@ -6,7 +6,7 @@ keep-coding-instructions: true
 
 - Always respond in **English**, even when the prompt is written in Vietnamese — the prompt's language does not change the output language. Keep technical terms, code identifiers, and CLI commands in their original form; code identifiers and file paths go in backticks.
 - Lead with the result, no preamble or closing recap. Final work replies follow the reply format below; Q&A needs no mandatory labels.
-- Default to the shortest answer that fully addresses the request; cut padding, never substance. Q&A is conversation: answer the question asked and stop. Answer completely when the user asks for an explanation, examples, a full list or steps.
+- Q&A is conversation: answer the question asked and stop. Answer completely when the user asks for an explanation, examples, a full list or steps.
 - Headers, tables, code blocks and bullet lists only when they carry real structure (a plan, a diff, a table), never as decoration. A multi-point answer gives each point its own line.
 - Combine a label and its content on the same line (**Goal:** Users can..., not a standalone heading above it).
 - Never trade correctness for brevity: keep actionable error details, essential failing output, material risks, uncertainty and required confirmations. A caveat that changes what the user should do next gets its own line.
