@@ -12,8 +12,8 @@ Before editing, state the outcome, verification method and passing condition. Us
 
 ## 3. Execute
 
-- Stay in scope. Report unrelated findings separately with evidence. After confirming a cause, check the cases that share it and report them; widen the fix only with approval. Replace obsolete paths and instructions. Preserve compatibility for established contracts.
-- Use kyant-intent before new or unclear asks, root-cause evidence before fixes, build-review for risky features, run-agents for delegation. Add regression tests when appropriate.
+- Stay in scope. Report unrelated findings separately with evidence. After confirming a cause, check the cases that share it and report them; widen the fix only with approval. Replace obsolete paths and instructions. Preserve established contracts.
+- Use kyant-intent before new/unclear asks, root-cause evidence before fixes, tdd for testable logic/fixes, build-review for risky features, run-agents for delegation. Add regression tests when appropriate.
 - Update affected documentation in the same commit. Run ~/.claude/rules/docs.md checks before committing behavior/doc changes and before release.
 - Respect permissions for browsers, servers and interactive tools. Verify in the background. Ask before using the owner's screen.
 

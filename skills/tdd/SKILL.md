@@ -2,10 +2,10 @@
 name: tdd
 description: >
   Write code through a disciplined, BDD-framed Test-Driven Development loop: build a behavior test list, then drive each
-  behavior through red-green-refactor with an enforced observed-failure gate. Use when the user wants to implement,
-  build, or write code test-first, "do TDD", follow "red-green-refactor", drive code from tests, choose the next test by
-  the Transformation Priority Premise (TPP) or ZOMBIES ordering, or grow a feature behavior-by-behavior with tests
-  leading. This skill writes and changes code; it does not produce a test plan document, review or
+  behavior through red-green-refactor with an enforced observed-failure gate. Use for logic whose correct result is
+  known before coding (calculation, parsing, filtering, state changes, permissions, money), for a reproducible bug once
+  its cause is confirmed, or when asked for TDD, test-first or red-green-refactor. Skip visuals, config, docs,
+  prototypes, behavior-preserving refactors and repos without a working test command. This skill writes and changes code; it does not produce a test plan document, review or
   audit existing code (use code-review), restructure existing code outside a TDD loop (use simplify), specify what a
   feature should do (use kyant-intent), or find the root cause of a bug. Runs its loop to
   completion without pausing for review unless asked to stop after each behavior.
@@ -82,8 +82,8 @@ or a fix to existing broken behavior** (a reported bug, a failing case, a fix be
 or code that already exhibits the error — recognize the fix case from those signals, not only from the word "bug"), the
 scope boundary you just recorded, the resolved test/lint/build commands, the standards and ADRs found (or that none
 were), the current branch, and that the skill will now write code in a red-green-refactor loop. If `current branch` from
-Project Context is the repository's default branch (`main` or `master`), recommend working on a branch, but do not wait
-for an answer. This is a report the user reads while the work runs, not a gate. Continue immediately to Step 2 without
+Project Context is the repository's default branch (`main` or `master`), follow the repository's branch rule before the
+first edit; when it has none, create a branch, without waiting for an answer. This is a report the user reads while the work runs, not a gate. Continue immediately to Step 2 without
 waiting for a response.
 
 **The one exception.** If the initial request or the provided context explicitly states the human wants to review,
