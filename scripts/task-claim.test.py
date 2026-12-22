@@ -304,6 +304,7 @@ class Scenes(Case):
 class Register(Case):
     """add, update, the notes printed by claim, and pull requests that no issue covers."""
     ADD = ["add", "Bấm Settings lần đầu không mở", "--repo", "o/r", "--why", "user bấm hai lần mới mở"]
+    NO_SPEC = ["--no-spec", "sửa lỗi nhỏ"]
 
     def setUp(self):
         super().setUp()
@@ -347,44 +348,44 @@ class Register(Case):
 
     def test_must_read_the_list_before_adding(self):
         self.issues = [self.issue(4, "Nút Settings hỏng"), self.issue(5, "Việc khác")]
-        self.assertEqual(self.run_cli(*self.ADD, "--done-when", "bấm 1 lần là mở"), tc.NOT_ADDED)
+        self.assertEqual(self.run_cli(*self.ADD, *self.NO_SPEC, "--done-when", "bấm 1 lần là mở"), tc.NOT_ADDED)
         self.assertIn("MXR-4", self.out); self.assertIn("--seen 5", self.out); self.assertEqual(self.created, [])
-        self.assertEqual(self.run_cli(*self.ADD, "--done-when", "bấm 1 lần là mở", "--seen", "4"), tc.NOT_ADDED)
+        self.assertEqual(self.run_cli(*self.ADD, *self.NO_SPEC, "--done-when", "bấm 1 lần là mở", "--seen", "4"), tc.NOT_ADDED)
         self.assertEqual(self.created, [])
-        self.assertEqual(self.run_cli(*self.ADD, "--done-when", "bấm 1 lần là mở", "--seen", "5"), 0, self.out)
+        self.assertEqual(self.run_cli(*self.ADD, *self.NO_SPEC, "--done-when", "bấm 1 lần là mở", "--seen", "5"), 0, self.out)
         self.assertIn("MXR-6", self.out); self.assertIn("not claimed", self.out)
         self.assertEqual((self.created[0]["projectId"], self.created[0]["stateId"]), ("p1", "backlog"))
 
     def test_the_later_of_two_simultaneous_twins_is_told(self):
         self.late = self.issue(1, "Settings không mở")
-        self.assertEqual(self.run_cli(*self.ADD, "--done-when", "bấm 1 lần là mở", "--seen", "0"), tc.NOT_ADDED)
+        self.assertEqual(self.run_cli(*self.ADD, *self.NO_SPEC, "--done-when", "bấm 1 lần là mở", "--seen", "0"), tc.NOT_ADDED)
         self.assertIn("MXR-1", self.out); self.assertIn("MXR-2", self.out)
 
     def test_needs_a_done_condition_unless_later(self):
         self.assertEqual(self.run_cli(*self.ADD, "--seen", "0"), 2)
-        self.assertEqual(self.run_cli(*self.ADD, "--seen", "0", "--done-when", "xong"), 2)
+        self.assertEqual(self.run_cli(*self.ADD, *self.NO_SPEC, "--seen", "0", "--done-when", "xong"), 2)
         self.assertEqual(self.run_cli("add", "Đủ tên", "--repo", "o/r", "--seen", "0", "--later"), 2)
         self.assertEqual(self.run_cli(*self.ADD, "--seen", "0", "--later"), 0, self.out)
         self.description = self.created[0]["description"]
         self.claim("live"); self.assertIn("INCOMPLETE", self.out)
-        self.assertEqual(self.run_cli("update", "MXR-1", "--thread", "live", "--done-when", "bấm 1 lần là mở"), 0, self.out)
+        self.assertEqual(self.run_cli("update", "MXR-1", "--thread", "live", *self.NO_SPEC, "--done-when", "bấm 1 lần là mở"), 0, self.out)
         self.claim("live"); self.assertNotIn("INCOMPLETE", self.out)
         self.assertIn("user bấm hai lần", self.description)
 
     def test_repo_without_a_project_needs_no_issue(self):
-        self.assertEqual(self.run_cli("add", "Tên việc", "--repo", "o/none", "--why", "lý do đây", "--done-when", "chạy được"), tc.NO_PROJECT)
+        self.assertEqual(self.run_cli("add", "Tên việc", "--repo", "o/none", "--why", "lý do đây", "--done-when", "chạy được", *self.NO_SPEC), tc.NO_PROJECT)
         self.assertIn("go on", self.out)
         self.assertEqual(self.created, [])
 
     def test_a_missing_list_is_an_error_not_an_exemption(self):
         tc.load_projects, tc.PROJECTS_FILE = REAL_LOAD_PROJECTS, self.dir.name + "/none.json"
-        self.assertEqual(self.run_cli(*self.ADD, "--done-when", "mở được"), 1, self.out)
+        self.assertEqual(self.run_cli(*self.ADD, *self.NO_SPEC, "--done-when", "mở được"), 1, self.out)
         self.assertIn("UNKNOWN", self.out)
         self.assertEqual(self.run_cli("check"), tc.UNSURE, self.out)
         self.assertIn("cannot read the list", self.out)
 
     def test_the_folder_decides_the_repo(self):
-        words = ["add", "Tên việc", "--why", "lý do đây", "--done-when", "chạy được", "--seen", "0"]
+        words = ["add", "Tên việc", "--why", "lý do đây", "--done-when", "chạy được", *self.NO_SPEC, "--seen", "0"]
         self.assertEqual(self.run_cli(*words, "--repo", "folder-name"), 2)
         self.remotes = ["x/other", "O/R"]
         self.assertEqual(self.run_cli(*words, "--repo", "o/typo"), 0, self.out)
@@ -406,6 +407,32 @@ class Register(Case):
         self.assertEqual(self.description.count("Spec"), 1)
         self.sha = None
         self.claim("live"); self.assertIn("SPEC UNKNOWN", self.out)
+
+    def test_a_missing_spec_is_never_silent(self):
+        words, spec = [*self.ADD, "--done-when", "mở được", "--seen", "0"], "docs/specs/x.md#phần 1"
+        self.assertEqual(self.run_cli(*words), 2)
+        self.assertIn("--no-spec", self.out)
+        self.assertEqual(self.run_cli(*words, "--no-spec", "không"), 2)
+        self.assertEqual(self.run_cli(*words, "--spec", " "), 2)
+        self.assertEqual(self.run_cli(*words, *self.NO_SPEC, "--spec", spec), 2)
+        self.assertEqual(self.created, [])
+        self.assertEqual(self.run_cli(*words, *self.NO_SPEC), 0, self.out)
+        self.description = self.created[0]["description"]
+        self.assertIn("sửa lỗi nhỏ", self.description)
+        self.claim("live"); self.assertNotIn("INCOMPLETE", self.out)
+
+    def test_claim_tells_a_missing_spec_until_settled(self):
+        self.description, spec = "**Xong khi:** mở được", "docs/specs/x.md#phần 1"
+        self.claim("live"); self.assertIn("INCOMPLETE: no spec", self.out)
+        update = ["update", "MXR-1", "--thread", "live"]
+        self.assertEqual(self.run_cli(*update, "--spec", spec, *self.NO_SPEC), 2)
+        self.assertEqual(self.run_cli(*update, *self.NO_SPEC), 0, self.out)
+        self.claim("live"); self.assertNotIn("INCOMPLETE", self.out)
+        # One answer at a time: a spec written later replaces "no spec", and the reverse.
+        self.assertEqual(self.run_cli(*update, "--spec", spec, "--repo", "o/r"), 0, self.out)
+        self.assertNotIn("Không có spec", self.description); self.assertIn(spec, self.description)
+        self.assertEqual(self.run_cli(*update, *self.NO_SPEC), 0, self.out)
+        self.assertNotIn(spec, self.description); self.assertIn("mở được", self.description)
 
     def test_board_shows_pull_requests_without_an_issue(self):
         def pr(n, title, bot=False):

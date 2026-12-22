@@ -2,9 +2,9 @@
 """Register a task in Linear, claim it so two agent threads never work on it, and check the board against reality.
 
   task-claim add     "<what the user gets or suffers>" --why "..." --done-when "<one yes/no check>"
-                     [--repo owner/name] [--owner-said "<owner's words>"] [--spec <path>#<section>] [--skip "<out of scope>"]
-                     [--waits "<owner decision still open>"] [--later] [--seen N]
-  task-claim update  MXR-51 [--done-when "..."] [--spec <path>#<section>]   fill a gap, or record the spec was reread
+                     [--repo owner/name] (--spec <path>#<section> | --no-spec "<why>") [--owner-said "<owner's words>"]
+                     [--skip "<out of scope>"] [--waits "<owner decision still open>"] [--later] [--seen N]
+  task-claim update  MXR-51 [--done-when "..."] [--spec <path>#<section> | --no-spec "<why>"]   fill a gap, or record the spec was reread
   task-claim claim   MXR-51 --agent "Claude Code" [--title "<thread title>"] (--repo owner/name | --no-pr "<why>")
   task-claim pr      MXR-51 <pull request url>              record a pull request of this task
   task-claim status  MXR-51
@@ -13,7 +13,8 @@
   task-claim check   [MXR-51 ...]                           read-only: compare Linear with threads, PRs and CI
 
 add creates nothing until you read the project's issues: without --seen it lists them and prints the --seen to use; a
-newer issue makes it list again. An owner asking for a change ("sửa ...") has allowed adding and claiming it. Registering is not claiming. --later allows a missing --done-when; fill it before editing.
+newer issue makes it list again. An owner asking for a change ("sửa ...") has allowed adding and claiming it. Registering is not claiming. --later allows a missing --done-when and spec answer; fill them before editing.
+Look for the spec before saying --no-spec: a small task may have none, but then the issue says so.
 One issue is one result that can finish alone; a spec with several gets one issue each. Say what and when it is done, not
 how to code it. The spec holds requirements, Linear holds progress: on conflict the spec wins and the issue is updated.
 
@@ -225,6 +226,8 @@ def gaps(issue):
                               "correct the issue, then run update --spec \"%s\" before editing." % (spec[0], spec[0])))
         except Failure as e:
             found.append(("không đọc được spec để đối chiếu", "SPEC UNKNOWN: %s. Compare %s by hand before editing." % (e, spec[0])))
+    elif not re.search(r"^\*\*Không có spec:\*\* \S", text, re.M):
+        found.append(("chưa ghi theo spec nào", 'INCOMPLETE: no spec named. Look for it, then run update --spec "<path>#<section>" --repo owner/name, or --no-spec "<why>", before editing.'))
     return found
 
 
@@ -282,6 +285,8 @@ def do_add(a):
         lines.append("**Chờ bro chốt:** %s" % one_line(a.waits))
     if a.spec:
         lines.append(spec_line(a.repo, a.spec))
+    if a.no_spec:
+        lines.append("**Không có spec:** %s" % a.no_spec)
     state = next(s for s in team["states"]["nodes"] if s["type"] == "backlog")
     made = gql("mutation($i:IssueCreateInput!){issueCreate(input:$i){issue{identifier number url}}}",
                {"i": {"teamId": team["id"], "projectId": project["id"], "stateId": state["id"], "title": one_line(a.issue),
@@ -306,8 +311,12 @@ def do_update(a):
     known = spec_parts(text)
     if a.spec and not a.repo and not known:
         raise Failure("this issue has no spec yet: give --repo owner/name too")
+    other = "Không có spec" if a.spec else "Spec" if a.no_spec else None
+    if other:  # one answer at a time
+        text = re.sub(r"^\*\*%s:\*\*.*\n*" % other, "", text, flags=re.M).strip()
     for name, line in (("Xong khi", a.done_when and "**Xong khi:** %s" % one_line(a.done_when)),
-                       ("Spec", a.spec and spec_line(a.repo or (known[2] if known else ""), a.spec))):
+                       ("Spec", a.spec and spec_line(a.repo or (known[2] if known else ""), a.spec)),
+                       ("Không có spec", a.no_spec and "**Không có spec:** %s" % a.no_spec)):
         if not line:
             continue
         pattern = r"^\*\*%s:\*\*.*$" % name
@@ -712,7 +721,7 @@ def audit(issue, claim):
     if claim:
         activity, detail = thread_state(holder(claim) or "")
         info.append("Thread %s: %s (%s)" % (activity, field(claim, "Thread") or "?", detail))
-        unknown += [short for short, _ in gaps(issue) if "spec" in short]
+        unknown += [short for short, _ in gaps(issue) if short.startswith(("spec", "không đọc được spec"))]
         if state["type"] == "completed":
             bad.append("Linear ghi %s nhưng việc chưa được đóng bằng bằng chứng" % state["name"])
         elif state["type"] != "started":
@@ -883,7 +892,7 @@ def main(argv=None):
     p.add_argument("command", choices=["add", "update", "claim", "pr", "status", "release", "done", "check"])
     p.add_argument("issues", nargs="*", metavar="issue")
     for flag in ("--agent", "--title", "--repo", "--no-pr", "--note", "--did", "--ran", "--result", "--left",
-                 "--why", "--done-when", "--owner-said", "--spec", "--skip", "--waits"):
+                 "--why", "--done-when", "--owner-said", "--spec", "--no-spec", "--skip", "--waits"):
         p.add_argument(flag)
     p.add_argument("--pr", action="append", metavar="URL")
     p.add_argument("--later", action="store_true")
@@ -892,7 +901,7 @@ def main(argv=None):
     p.add_argument("--thread", default=os.environ.get("T3CODE_THREAD_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID"))
     a = p.parse_args(argv)
     # Comments are read back line by line, so no value may bring a line, or a second link, of its own.
-    for name in ("agent", "title", "no_pr", "note", "did", "ran", "result", "left", "owner_approved"):
+    for name in ("agent", "title", "no_pr", "note", "did", "ran", "result", "left", "owner_approved", "spec", "no_spec"):
         setattr(a, name, one_line(getattr(a, name)))
     a.pr = [re.match(PR_URL, u).group(0) if parse_pr(u) else one_line(u) for u in a.pr or []]
     if a.command == "pr":
@@ -905,8 +914,12 @@ def main(argv=None):
         p.error("%s is registered already: run claim on it" % a.issues[0].strip())
     if a.command in ("add", "update") and a.repo and not re.match(r"^[\w.-]+/[\w.-]+$", a.repo):
         p.error("--repo is owner/name; add finds it from the git remotes when you leave it out")
-    if a.command == "update" and not a.done_when and not a.spec:
-        p.error("update needs --done-when or --spec")
+    if a.spec and a.no_spec or a.no_spec and says_nothing(a.no_spec):
+        p.error('give --spec or --no-spec "<why>", not both, and a real reason')
+    if a.command == "add" and not a.later and not a.spec and not a.no_spec:
+        p.error('add needs --spec <path>#<section>, or --no-spec "<why>" after looking for one (--later: it may wait)')
+    if a.command == "update" and not a.done_when and not a.spec and not a.no_spec:
+        p.error("update needs --done-when, --spec or --no-spec")
     if a.spec and "`" in a.spec:
         p.error("--spec has no backticks")
     for i, text in enumerate(a.issues if a.command != "add" else []):
