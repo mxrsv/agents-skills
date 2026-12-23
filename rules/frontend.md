@@ -39,15 +39,15 @@ Visual preferences cannot waive usability, accessibility, data integrity or layo
 
 Follow mock-review for preparation, shell, state coverage, inventory, independent review, stamp, comparison and presentation. Use real assets and representative data. Expose assumptions, unmapped behavior and intentional departures. Obtain approval before dropping capabilities.
 
-Run mock-review then kyant-ui-rules on final renders. Limit correction loops to two rounds before reporting blockers. Functional defects and explicit project prohibitions remain blocking.
+Run mock-review then kyant-ui-rules on final renders. Report blockers after two correction rounds. Functional defects and explicit project prohibitions remain blocking.
 
 Ready to view requires all applicable checks passing. Ready to build also requires the selected direction, resolved choices, final copy, actual component and data mappings, acceptance criteria in the spec and fresh review of the selected version.
 
 ## Build verification
 
-After building, capture affected screens and states, inspect the images and fix visible faults. Recapture whenever a fix changes visible UI, not otherwise. Only then report completion with findings. Repository limits win. If capture is impossible, report `not checked`.
+After building, capture affected screens and states, inspect the images and fix visible faults. Recapture whenever a fix changes visible UI, not otherwise. Only then report findings. Repository limits win. Use `$PLAYWRIGHT_DIR`; never install browser tools. If capture is impossible, report `not checked`.
 
-- **Small change:** compare before and after at affected sizes and themes; on web, run layout-check.mjs.
+- **Small change:** compare before and after at affected sizes and themes; on web, run `~/.claude/scripts/layout-check.mjs`.
 - **Larger change:** also exercise entry points, data modes, locales, interactions and reverse paths. Run layout-check.mjs with worst-case data, and mock-parity.mjs for mock-backed work. Resolve or explain approved-reference deviations.
 
 For replacements larger than one reviewable PR, ship regions behind a dev-only switch. Share common blocks first. Cut over after break-testing against the reference and remove each replaced path and switch. Long-lived branches require a request.
