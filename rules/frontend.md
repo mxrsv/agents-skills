@@ -45,11 +45,11 @@ Ready to view requires all applicable checks passing. Ready to build also requir
 
 ## Build verification
 
-Before reporting UI work done, capture affected screens and states, open the images, fix visible faults and report what you saw. Once per task suffices. Repository limits win. If capture is impossible, report `not checked`.
+After building, capture affected screens and states, inspect the images and fix visible faults. Recapture whenever a fix changes visible UI, not otherwise. Only then report completion with findings. Repository limits win. If capture is impossible, report `not checked`.
 
 - **Small change:** compare before and after at affected sizes and themes; on web, run layout-check.mjs.
-- **Larger change:** also exercise entry points, data modes, locales, interactions and reverse paths. Run layout-check.mjs with worst-case data, and mock-parity.mjs for mock-backed work. Resolve or explain deviations from the approved reference.
+- **Larger change:** also exercise entry points, data modes, locales, interactions and reverse paths. Run layout-check.mjs with worst-case data, and mock-parity.mjs for mock-backed work. Resolve or explain approved-reference deviations.
 
 For replacements larger than one reviewable PR, ship regions behind a dev-only switch. Share common blocks first. Cut over after break-testing against the reference and remove each replaced path and switch. Long-lived branches require a request.
 
-The owner judges taste and acceptance.
+The owner judges taste.
