@@ -17,7 +17,7 @@ Write down four short lists before inspecting:
 - **Decided** — owner-approved choices (never flag these as findings).
 - **Known** — documented gaps or work already in flight (mention only as known, never as new findings).
 - **Rules with `file:line`** — concrete repo constraints to test against.
-- **Capture limits** — what this run may render. The repo's own limits come first and hold for this run; where it forbids local renders or even asking for them, do not ask. Invoking this skill is not permission to start a server or run Playwright on the app (`rules/workflow.md`). For a web surface the repo allows, ask the owner once, in the first message: "May I run headless Playwright against <URL you already have running>?" Without a yes, use what the repo allows: its own capture tool, recent renders labelled with their date and commit, or screenshots the owner gives. Never start a dev server yourself.
+- **Capture limits** — what this run may render. The repo's own limits come first and hold for this run; where it forbids local renders or even asking for them, do not ask. For a web surface the repo allows, headless read-only Playwright against a local app that is already running needs no question (`rules/workflow.md`). When none is running, ask the owner once, in the first message, for a running URL. Without one, use what the repo allows: its own capture tool, recent renders labelled with their date and commit, or screenshots the owner gives. Never start a dev server yourself.
 
 ## 2. Who reviews, and how to split
 

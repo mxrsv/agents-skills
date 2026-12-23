@@ -43,7 +43,7 @@ authority). Before looking, write down:
 
 Use what exists: the repo's capture tool, recent renders, or screenshots from the owner. Label each with what it is and
 its date (`render`, `real window`). When nothing can be captured inside the repo's limits and `rules/workflow.md` (no
-server, no Playwright, not the owner's screen), ask the owner for screenshots. The sample of the rest of the app is 12
+server start, headless only on an already running local web app, not the owner's screen), ask the owner for screenshots. The sample of the rest of the app is 12
 to 15 pictures that cover its kinds of surface and state.
 
 ## 4. Verdict, then group

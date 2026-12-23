@@ -15,7 +15,7 @@ Before editing, state the outcome, verification method and passing condition. Us
 - Stay in scope. Report unrelated findings separately with evidence. After confirming a cause, check the cases that share it and report them; widen the fix only with approval. Replace obsolete paths and instructions. Preserve established contracts.
 - Use kyant-intent before new/unclear asks, root-cause evidence before fixes, tdd for testable logic/fixes, build-review for risky features, run-agents for delegation. Add regression tests when appropriate.
 - Update affected documentation in the same commit. Run ~/.claude/rules/docs.md checks before committing behavior/doc changes and before release.
-- Respect permissions for browsers, servers and interactive tools. Verify in the background. Ask before using the owner's screen.
+- Verify in the background. Ask before using the owner's screen.
 
 ## 4. Verify
 
@@ -35,4 +35,4 @@ Follow global shipping policy. Report implementation, automated results, agent r
 
 Resume from the owning spec and current checkout, branch and PR. Update Status before handoff. Close only when acceptance criteria and required approvals are met.
 
-Open requested visuals when authorized and attended (gated HTML: `~/.claude/scripts/open-in-browser.sh`; images/PDFs: `open -a Preview`); else give the path. Servers, Playwright and Computer Use need an explicit owner request (headless excepted: mock-check scripts, static-mock screenshots).
+Open requested visuals when authorized and attended (gated HTML: `~/.claude/scripts/open-in-browser.sh`; images/PDFs: `open -a Preview`); else give the path. Servers, Playwright and Computer Use need an explicit owner request (headless excepted: mock-check scripts, static mocks, read-only checks of a running local web app).
