@@ -4,14 +4,14 @@
   disk-guard.py list     what could be removed now, with sizes; removes nothing
   disk-guard.py clean    remove it, longest unused first, until FULL_ENOUGH_GB are free (--all: everything listed).
                          Needs ~/.disk-guard/approved, or --owner-said-yes for this one run
-  disk-guard.py check    below LOW_GB free: clean if ~/.disk-guard/approved exists, then notify. load-guard.py starts
-                         it when an agent starts a test run, at most hourly
+  disk-guard.py check    below LOW_GB free: clean if ~/.disk-guard/approved exists, then notify. load-gate.cjs starts
+                         it when an agent runs any node command, at most hourly
   disk-guard.py alert    below LOW_GB free: only notify. For launchd, which macOS does not let into ~/Documents
 
 Removes only node_modules, target, .build and .next that carry the mark of the tool that made them, that git
 ignores, that hold no tracked file, key pair or other repo, and nothing near the top that looks made by hand (in target
 and .build: any name the tool does not make). The worktree must be linked, unlocked, hold no other repo, have no change, agent transcript or test run
-for IDLE_DAYS, and no process may use it. Never a main checkout, ~/scratch, ~/.t3/scratch or what a symlink in any of
+for IDLE_DAYS (TIGHT_IDLE_DAYS when under TIGHT_GB are free), and no process may use it. Never a main checkout, ~/scratch, ~/.t3/scratch or what a symlink in any of
 these places leads to. When a check fails or cannot be made, the folder stays. A worktree's folders are first moved
 aside together and checked again, so nothing is half deleted.
 Not seen: scripts that import from another worktree by path, and edits to packages under .build/checkouts.
@@ -26,6 +26,8 @@ REPOS = [USER + "/Documents/Development", USER + "/Projects"]
 KEEP = [os.path.realpath(USER + p) for p in ("/scratch", "/.t3/scratch")]
 HOME, LOG = USER + "/.disk-guard", USER + "/scripts/logs/disk-guard.log"
 LOW_GB, FULL_ENOUGH_GB, IDLE_DAYS = 40, 60, 3
+TIGHT_GB, TIGHT_IDLE_DAYS = 20, 1  # owner, 2026-12-23: 46 GB sat in worktrees used within two days while 14 GB were free
+idle_limit = IDLE_DAYS  # set by survey() for the whole run
 # folder: what it is rebuilt from (beside it), and what only its tool puts inside
 KINDS = {
     "node_modules": (["package.json"], [".bin", ".package-lock.json", ".modules.yaml", ".bun", ".yarn-integrity", ".yarn-state.yml"]),
@@ -193,7 +195,7 @@ def last_used(tree):
         pass
     except (ValueError, AttributeError, TypeError) as e:
         raise RuntimeError("load-guard state is unreadable: %s" % e)
-    if time.time() - newest > IDLE_DAYS * 86400 and os.path.isdir(chats):  # slow, so only when nothing else shows use
+    if time.time() - newest > idle_limit * 86400 and os.path.isdir(chats):  # slow, so only when nothing else shows use
         newest = max(newest, last_mentioned(tree, gitdir.split("/.git/worktrees/")[0]))
     return newest
 
@@ -241,7 +243,7 @@ def inspect(tree, opened, every=()):
     try:
         folders, links, repos, unmarked = outputs(tree)
         idle = (time.time() - last_used(tree)) / 86400
-        why = "another repo lives inside it" if repos or any(inside(o, tree) and norm(o) != norm(tree) for o in every) else "used %.1f days ago" % idle if idle < IDLE_DAYS else ""
+        why = "another repo lives inside it" if repos or any(inside(o, tree) and norm(o) != norm(tree) for o in every) else "used %.1f days ago" % idle if idle < idle_limit else ""
         if not why:
             folders = [f for f in folders if disposable(tree, f)]
             seen = {f: look_through(f) for f in folders}
@@ -250,7 +252,7 @@ def inspect(tree, opened, every=()):
                 raise RuntimeError("another repo lives inside a build folder")
             folders = [f for f in folders if f not in odd]
             idle = min([idle] + [(time.time() - seen[f][0]) / 86400 for f in folders])
-            why = "built %.1f days ago" % idle if idle < IDLE_DAYS else "a process is using it" if in_use(tree, opened) else ""
+            why = "built %.1f days ago" % idle if idle < idle_limit else "a process is using it" if in_use(tree, opened) else ""
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
         why = "could not check: %s" % e
     return {"tree": tree, "folders": folders, "links": links, "idle": idle, "why": why, "odd": odd}
@@ -273,6 +275,8 @@ def free_of_links(tree, folders, links):
 
 
 def survey():
+    global idle_limit
+    idle_limit = TIGHT_IDLE_DAYS if free_gb() < TIGHT_GB else IDLE_DAYS
     opened = open_paths()
     linked, mains, every = find_worktrees()
     with ThreadPoolExecutor(6) as pool:
@@ -371,7 +375,8 @@ def clean(everything=False):
     trees = survey()
     failed += len(SKIPPED)
     for t in [t for t in trees if not t["why"] and t["folders"]]:
-        if not everything and free_gb() >= FULL_ENOUGH_GB:
+        # What was used in the last three days goes only as far as it takes to leave the danger zone.
+        if not everything and free_gb() >= (FULL_ENOUGH_GB if t["idle"] >= IDLE_DAYS else LOW_GB):
             break
         try:
             now = inspect(t["tree"], open_paths(), t["every"])  # someone may have come back since the survey
@@ -403,13 +408,20 @@ def notify(about, text, always=False):
     log(("TOLD OWNER: " if shown else "ERROR could not show: ") + text)
 
 
+def rearm(*subjects):
+    """The danger is over: the next time is told at once, not after six hours."""
+    for about in subjects:
+        if os.path.exists(HOME + "/notified-" + about):
+            os.unlink(HOME + "/notified-" + about)
+
+
 def approved():
     return os.path.exists(HOME + "/approved")
 
 
 def check(may_clean=True):
     if free_gb() >= LOW_GB:
-        return
+        return rearm("low", "tight")
     if approved() and may_clean:
         try:
             gone, failed = clean()
@@ -420,8 +432,12 @@ def check(may_clean=True):
         except Exception as e:
             log("ERROR %s: %s" % (type(e).__name__, e))
             notify("failed", "Khong don duoc o cung, nho Claude xem log disk-guard")
-    if free_gb() < LOW_GB:
-        notify("low", "O cung chi con %d GB trong" % free_gb())
+    free = free_gb()
+    if free < TIGHT_GB:
+        notify("tight", "GAP: o cung chi con %d GB trong" % free)
+    elif free < LOW_GB:
+        rearm("tight")
+        notify("low", "O cung chi con %d GB trong" % free)
 
 
 def show():

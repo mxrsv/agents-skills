@@ -23,6 +23,7 @@ class Case(unittest.TestCase):
         self.commit(self.repo)
         self.modules(self.repo)
         self.control = self.tree("control")
+        self.write(self.root + "/free", "30")  # not what the real disk has at the moment
 
     def tearDown(self):
         subprocess.run(["chmod", "-R", "u+rwx", self.root])
@@ -418,6 +419,55 @@ class Case(unittest.TestCase):
         self.write(self.root + "/.load-guard/state.bad")
         self.guard("clean", "--all", "--owner-said-yes")
         self.assertTrue(self.has(self.control, "node_modules"))
+
+    def set_age(self, tree, days):
+        when = time.time() - days * 86400
+        for top in (tree, self.repo + "/.git/worktrees/" + os.path.basename(tree)):
+            for p, ds, fs in os.walk(top):
+                for n in ds + fs + ["."]:
+                    os.utime(os.path.join(p, n), (when, when), follow_symlinks=False)
+
+    def test_one_idle_day_is_enough_when_space_is_tight(self):
+        t, today, named = self.tree("yesterday"), self.tree("today"), self.tree("named")
+        self.age()
+        self.set_age(t, 1.5)
+        self.set_age(today, 0.5)
+        self.set_age(named, 1.5)
+        self.write(self.root + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", self.repo) + "/s.jsonl", json.dumps(
+            {"type": "assistant", "command": "cd " + named, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())}, separators=(",", ":")))
+        self.write(self.root + "/.disk-guard/approved")
+        self.write(self.root + "/free", "21")
+        self.guard("check")
+        self.assertFalse(self.has(self.control, "node_modules"))
+        self.assertTrue(self.has(t, "node_modules"))
+        self.write(self.root + "/free", "19")
+        self.guard("check")
+        self.assertFalse(self.has(t, "node_modules"))
+        self.assertTrue(self.has(today, "node_modules") and self.has(named, "node_modules"))
+
+    def test_recent_ones_go_only_until_the_danger_is_over(self):
+        a, b = self.tree("a"), self.tree("b")
+        self.age()
+        self.set_age(a, 2)
+        self.set_age(b, 1.5)
+        g = self.module()
+        real, free = g.remove, [15]
+        g.free_gb = lambda: free[0]
+        def grow(*x):
+            free[0] += 15
+            return real(*x)
+        g.remove = grow
+        g.clean()
+        self.assertFalse(self.has(self.control, "node_modules") or self.has(a, "node_modules"))
+        self.assertTrue(self.has(b, "node_modules"))
+
+    def test_tight_space_is_told_at_once_and_again_after_a_recovery(self):
+        told = []
+        for free in ("30", "15", "14", "30", "15", "50", "30"):
+            self.write(self.root + "/free", free)
+            self.guard("alert")
+            told.append(self.log().count("TOLD OWNER"))
+        self.assertEqual(told, [1, 2, 2, 2, 3, 3, 4])
 
     def test_two_cleans_at_once(self):
         self.age()

@@ -35,3 +35,26 @@ try {
     });
   }
 } catch {}
+
+// Agents fill the disk while they work, whatever language they build, and unlike a launchd job they may read
+// ~/Documents: so any node command of theirs starts the disk check, at most hourly.
+try {
+  if (!process.env.LOAD_GUARD_ONLY && require("worker_threads").isMainThread) {
+    const fs = require("fs");
+    const path = require("path");
+    const home = process.env.LOAD_GUARD_HOME || path.join(require("os").homedir(), ".load-guard");
+    const stamp = path.join(home, "disk-checked");
+    const last = fs.statSync(stamp, { throwIfNoEntry: false });
+    if (fs.existsSync(home) && !(last && Date.now() - last.mtimeMs < 3600e3)) {
+      fs.writeFileSync(stamp, "");
+      require("child_process")
+        .spawn("/usr/bin/nice", ["-n", "15", "/usr/bin/python3", path.join(__dirname, "disk-guard.py"), "check"], {
+          cwd: "/", // standing in a worktree would make that worktree look used
+          detached: true,
+          stdio: "ignore",
+        })
+        .on("error", () => {})
+        .unref();
+    }
+  }
+} catch {}

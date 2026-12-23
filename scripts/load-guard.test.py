@@ -252,6 +252,24 @@ class Case(unittest.TestCase):
             f.write(stub.replace("load-gate.cjs", "not-there.cjs"))
         self.assertEqual(self.finish(self.start("run", NODE_OPTIONS="--require " + self.dir + "/gone.cjs", SECS="0"))[0], 0)
 
+    def test_any_node_command_starts_the_disk_check_at_most_hourly(self):
+        root = self.dir + "/root"
+        os.makedirs(root)
+        os.makedirs(self.dir + "/state")
+        with open(root + "/free", "w") as f:
+            f.write("30")
+        env = dict(LOAD_GUARD_ONLY="", DISK_GUARD_ROOT=root)
+        told = lambda: open(root + "/scripts/logs/disk-guard.log").read().count("TOLD OWNER") if os.path.exists(root + "/scripts/logs/disk-guard.log") else 0
+        self.assertEqual(self.finish(self.start(cmd=["node", "-e", "0"], **env))[0], 0)
+        self.wait_for(lambda: told() == 1)
+        shutil.rmtree(root + "/.disk-guard")  # so that a second check would tell again
+        self.finish(self.start(cmd=["node", "-e", "0"], **env))
+        time.sleep(1.5)
+        self.assertEqual(told(), 1)
+        os.utime(self.dir + "/state/disk-checked", (time.time() - 3700,) * 2)
+        self.finish(self.start(cmd=["node", "-e", "0"], **env))
+        self.wait_for(lambda: told() == 2)
+
     def test_other_node_commands_and_a_broken_guard_pass_straight_through(self):
         self.assertEqual(self.finish(self.start("run", tool="other"))[0], 0)
         self.assertFalse(os.path.exists(self.dir + "/state"))
