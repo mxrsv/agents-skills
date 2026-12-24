@@ -70,5 +70,5 @@ cited rule number exists. Report the tier chosen and anything left doc-only.
 Contradiction check: grep the rule's key terms (and the old wording it replaced) across
 `~/.claude/rules`, `~/.claude/rules-on-demand`, `~/.claude/skills`, the repo's `AGENTS.md`, and the
 generated copies `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md`. Every hit either agrees or is
-fixed in the same change. After a `~/.claude` commit the post-commit hook re-renders the generated
+fixed in the same change. After a `~/.claude` commit or pull the git hooks re-render the generated
 copies; `bash ~/.claude/scripts/render-agent-rules.sh --check` must pass.

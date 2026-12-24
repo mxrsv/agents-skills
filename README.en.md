@@ -17,7 +17,7 @@ flowchart TD
     S --> AG["agents/<br/>subagents on demand"]
     WR["Write"] --> H["hooks/file-guard.sh<br/>warns on junk names / oversized files"]
     subgraph CX["Codex / Cursor / Antigravity"]
-        G["scripts/render-agent-rules.sh<br/>run by the git post-commit hook"] --> X["~/.codex/AGENTS.md"]
+        G["scripts/render-agent-rules.sh<br/>run by the git hooks"] --> X["~/.codex/AGENTS.md"]
         G --> GM["~/.gemini/GEMINI.md"]
         L["~/.agents/skills"]
     end
@@ -46,7 +46,7 @@ flowchart TD
     IM --> RC
     RC --> V["Verify<br/>test · typecheck · build"]
     V --> C["git commit -- paths"]
-    C --> P(["push · merge · release<br/>after the user approves"])
+    C --> P(["pull request<br/>small safe work merges itself once its checks ran and passed<br/>the rest, and every release, waits for the owner"])
 ```
 
 <h1 align="center">agents-skills</h1>
@@ -228,7 +228,7 @@ Self-authored skills under `skills/` are the **source of truth** (git-tracked). 
 
 ### Rules for Codex and Antigravity
 
-Neither agent reads `~/.claude/rules`, so [`scripts/render-agent-rules.sh`](scripts/render-agent-rules.sh) renders one text copy per agent from `CLAUDE.md`, the active output style, `rules/` and `templates/<target>-extra.md`: both `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md` (24,000 byte cap) include the always-loaded workflow and list the domain files to read. Back up local `CLAUDE.md` before migrating and move the former communication, owner intent and Git policies into it. Replace old paths with the four flat rule paths. It is excluded from Git and owns authorization, communication and shipping. A fresh installation needs that private file before rendering. Read [visual defaults](rules-on-demand/visual-defaults.md) only for gaps in project decisions and established patterns. Line 2 of each copy records the source revision and a content hash. The git post-commit hook in [`scripts/git-hooks/`](scripts/git-hooks/) re-renders after every commit (install once: `git config core.hooksPath scripts/git-hooks`); `render-agent-rules.sh --check` exits 1 on a stale or hand-edited copy. [`scripts/rule-budget.sh`](scripts/rule-budget.sh) keeps each rule file's word count at or below [`scripts/rule-budget.baseline`](scripts/rule-budget.baseline) (target: 1,500 always-loaded words).
+Neither agent reads `~/.claude/rules`, so [`scripts/render-agent-rules.sh`](scripts/render-agent-rules.sh) renders one text copy per agent from `CLAUDE.md`, the active output style, `rules/` and `templates/<target>-extra.md`: both `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md` (24,000 byte cap) include the always-loaded workflow and list the domain files to read. Back up local `CLAUDE.md` before migrating and move the former communication, owner intent and Git policies into it. Replace old paths with the four flat rule paths. It is excluded from Git and owns authorization, communication and shipping. A fresh installation needs that private file before rendering. Read [visual defaults](rules-on-demand/visual-defaults.md) only for gaps in project decisions and established patterns. Line 2 of each copy records the source revision and a content hash. The git hooks in [`scripts/git-hooks/`](scripts/git-hooks/) re-render after every commit and pull (install once: `git config core.hooksPath scripts/git-hooks`); `render-agent-rules.sh --check` exits 1 on a stale or hand-edited copy. [`scripts/rule-budget.sh`](scripts/rule-budget.sh) keeps each rule file's word count at or below [`scripts/rule-budget.baseline`](scripts/rule-budget.baseline) (target: 1,500 always-loaded words).
 
 ### Cloud sessions (claude.ai/code, routines)
 

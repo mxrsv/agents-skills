@@ -1,0 +1,4 @@
+#!/bin/sh
+# Changes reach ~/.claude main through a pull request, so `git pull` brings them in and makes no commit of its own.
+# Run the same steps as after a commit.
+exec "$(dirname "$0")/post-commit"

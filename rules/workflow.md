@@ -10,14 +10,13 @@ Before material recommendations, check relevant repo files, decisions, existing 
 
 Before editing, state the outcome, verification method and passing condition. Use a spec for explicit requests, multi-session work, architecture, data-model, public-contract or UI-flow changes, and hard-to-reverse choices. Present irreversible approaches before acting unless already approved. Keep small work and plans in chat, never files.
 
-Before coding any feature or behavior change, trace the real code for what can go wrong: bad data, partial failure, repeats, concurrency, permissions, other callers. Fix or test each material risk; state the rest in the PR. Skip docs, copy edits.
+Before any change except plain docs or copy, trace the real code for what can go wrong: bad data, partial failure, repeats, concurrency, permissions, other callers, a dead network or service, leaked secrets, no way back. Agent rules are not plain docs. Fix or test each material risk; list the rest under Risks in the PR.
 
 ## 3. Execute
 
 - Stay in scope. Report unrelated findings separately with evidence. After confirming a cause, check and report the cases that share it; widen the fix only with approval. Replace obsolete paths and instructions. Preserve established contracts.
 - Use kyant-intent before new/unclear asks, root-cause evidence before fixes, tdd (regression tests) for testable logic/fixes, build-review for risky features, run-agents for delegation.
 - Update affected documentation in the same commit. Run ~/.claude/rules/docs.md checks before committing behavior/doc changes and before release.
-- Set own effort (`set_session_effort` self): medium default; high for bugs, risky data; xhigh for unknown causes, architecture.
 - Verify in the background. Ask before using the owner's screen.
 
 ## 4. Verify
