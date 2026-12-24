@@ -44,6 +44,7 @@ Started: {{YYYY-MM-DD}} · Owner: {{owner}} · Repos: {{repo → checkout path, 
 - Steps and exit: {{The main steps. After the main action, what the user sees and can do next, including after the last item.}}
 - Cancel and recovery: {{Cancel, back, undo and wrong input; empty, loading, failure and worst-case data.}}
 - Touches existing features: {{Controls or paths elsewhere that move, change or go away.}}
+- Risks: {{What can go wrong, found in the real code (`path:line`), each with its handling, its test, or "accepted" and why. No generic list.}}
 
 {{Not a UI: replace these lines with who calls it, the result they rely on, and what happens on a repeat or a failure midway.}}
 

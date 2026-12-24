@@ -1,5 +1,5 @@
 <gemini_sync>
-- `~/.gemini/GEMINI.md` is generated from `~/.claude` (CLAUDE.md, the active output style, the always-loaded `rules/` files and this file) by `~/.claude/scripts/render-agent-rules.sh`; a git post-commit hook in `~/.claude` re-renders it after every commit. Never edit it here; `render-agent-rules.sh --check` fails on a hand edit or a stale copy.
+- `~/.gemini/GEMINI.md` is generated from `~/.claude` (CLAUDE.md, the active output style, the always-loaded `rules/` files and this file) by `~/.claude/scripts/render-agent-rules.sh`; git hooks in `~/.claude` re-render it after every commit and pull. Never edit it here; `render-agent-rules.sh --check` fails on a hand edit or a stale copy.
 - Skills named in these rules live in `~/.claude/skills/<name>/SKILL.md`: read that file and follow it.
 </gemini_sync>
 
