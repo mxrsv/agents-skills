@@ -136,8 +136,9 @@ class Case(unittest.TestCase):
         self.write(self.root + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", t["chatted"]) + "/s.jsonl")
         self.cleans_only_control(*[p + "/node_modules/m/lib/i.js" for p in t.values()])
 
-    def test_two_days_are_not_enough(self):
+    def test_two_days_are_not_enough_while_there_is_space(self):
         self.age()
+        self.write(self.root + "/free", "45")
         t = self.tree("young")
         for p, ds, fs in list(os.walk(t)) + list(os.walk(self.repo + "/.git/worktrees/young")):
             for n in ds + fs + ["."]:
@@ -320,6 +321,9 @@ class Case(unittest.TestCase):
 
     def test_links_from_locked_and_scratch_checkouts_and_made_late(self):
         a, b, late, l = self.tree("a"), self.tree("b"), self.tree("late"), self.tree("locked")
+        c, plain = self.tree("c"), self.tree("plain")  # plain has no build folder of its own, only a link
+        shutil.rmtree(plain + "/node_modules")
+        os.symlink(c + "/node_modules", plain + "/src/deps")
         shutil.rmtree(l + "/node_modules")
         os.symlink(a + "/node_modules", l + "/node_modules")
         self.git("worktree", "lock", l)
@@ -335,7 +339,7 @@ class Case(unittest.TestCase):
         g.survey = then_link
         g.clean(True)
         self.assertFalse(self.has(self.control, "node_modules"))
-        for t in (a, b, late):
+        for t in (a, b, c, late):
             self.assertTrue(self.has(t, "node_modules/m/lib/i.js"), t)
 
     def test_an_agent_that_works_from_the_main_checkout(self):
@@ -427,7 +431,7 @@ class Case(unittest.TestCase):
                 for n in ds + fs + ["."]:
                     os.utime(os.path.join(p, n), (when, when), follow_symlinks=False)
 
-    def test_one_idle_day_is_enough_when_space_is_tight(self):
+    def test_one_idle_day_is_enough_when_space_is_low(self):
         t, today, named = self.tree("yesterday"), self.tree("today"), self.tree("named")
         self.age()
         self.set_age(t, 1.5)
@@ -436,11 +440,11 @@ class Case(unittest.TestCase):
         self.write(self.root + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", self.repo) + "/s.jsonl", json.dumps(
             {"type": "assistant", "command": "cd " + named, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())}, separators=(",", ":")))
         self.write(self.root + "/.disk-guard/approved")
-        self.write(self.root + "/free", "21")
-        self.guard("check")
+        self.write(self.root + "/free", "41")
+        self.guard("clean")
         self.assertFalse(self.has(self.control, "node_modules"))
         self.assertTrue(self.has(t, "node_modules"))
-        self.write(self.root + "/free", "19")
+        self.write(self.root + "/free", "39")
         self.guard("check")
         self.assertFalse(self.has(t, "node_modules"))
         self.assertTrue(self.has(today, "node_modules") and self.has(named, "node_modules"))
@@ -468,6 +472,184 @@ class Case(unittest.TestCase):
             self.guard("alert")
             told.append(self.log().count("TOLD OWNER"))
         self.assertEqual(told, [1, 2, 2, 2, 3, 3, 4])
+
+    def github(self, *prs, broken=False):
+        """A gh that knows these pull requests (branch, state, commit); returns the PATH that finds it."""
+        self.git("remote", "add", "origin", "https://github.com/o/app.git")
+        answers = {}
+        for branch, state, oid in prs:
+            answers.setdefault(branch, []).append({"state": state, "headRefOid": oid})
+        self.write(self.root + "/bin/gh", "#!/usr/bin/python3\nimport json, sys\na = sys.argv\nassert a[a.index('-R') + 1] == 'o/app'\n"
+                   + ("sys.exit(1)\n" if broken else "print(json.dumps(%r.get(a[a.index('--head') + 1], [])))\n" % answers))
+        os.chmod(self.root + "/bin/gh", 0o755)
+        return self.root + "/bin:/usr/bin:/bin"
+
+    def head(self, tree):
+        return subprocess.run(["git", "-C", tree, "rev-parse", "HEAD"], env=ENV, stdout=subprocess.PIPE, check=True).stdout.decode().strip()
+
+    def test_a_merged_worktree_goes_after_an_hour_even_with_space(self):
+        names = ("merged", "ahead", "dirty", "open", "again", "closed", "busy", "fresh", "none")
+        t = {n: self.tree(n) for n in names}
+        old = self.head(t["ahead"])
+        self.write(t["ahead"] + "/src/more.js")
+        self.commit(t["ahead"])
+        self.write(t["dirty"] + "/src/new.js")
+        path = self.github(*[(n, "MERGED", self.head(t[n])) for n in ("merged", "dirty", "busy", "fresh", "again")], ("ahead", "MERGED", old),
+                           ("again", "OPEN", self.head(t["again"])), ("open", "OPEN", self.head(t["open"])), ("closed", "CLOSED", self.head(t["closed"])))
+        self.age()
+        for n in names:
+            self.set_age(t[n], 0.01 if n == "fresh" else 0.2)
+        self.write(self.root + "/.disk-guard/approved")
+        self.write(self.root + "/free", "100")
+        p = subprocess.Popen(["sleep", "60"], cwd=t["busy"], start_new_session=True)
+        try:
+            self.guard("alert", PATH=path)
+            self.assertTrue(self.has(t["merged"], "node_modules"))
+            self.guard("check", PATH=path)
+        finally:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+        self.assertFalse(self.has(t["merged"], "node_modules"))
+        self.assertTrue(self.has(t["merged"], "src/a.js"))
+        for n in names[1:]:
+            self.assertTrue(self.has(t[n], "node_modules"), n)
+        self.assertTrue(self.has(self.control, "node_modules"), "there was space, so an idle one without a merge stays")
+
+    def vm(self, log, quiet=2, bundle="/vm_bundles/claudevm.bundle/rootfs.img", name="com.apple.Virtualization.VirtualMachine", host="", host_quiet=2):
+        """A guard that sees Claude's virtual machine hold the control worktree open; the machine started three hours ago."""
+        path = self.root + "/Library/Logs/Claude/coworkd.log"
+        self.write(path, log)
+        os.utime(path, (time.time() - quiet * 3600,) * 2)
+        path = self.root + "/Library/Logs/Claude/cowork_vm_swift.log"
+        self.write(path, "[VM] 2026-01-01 00:00:00 [info] Process spawned: id=oneshot-long-ago name=x\n" + "".join(
+            "[VM] %s [info] Process spawned: id=%s name=x\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 2.5 * 3600)), i) for i in host.split()))
+        os.utime(path, (time.time() - host_quiet * 3600,) * 2)
+        g = self.module()
+        real = g.run
+        def run(*c, **k):
+            if "lsof" in c[0]:
+                return real(*c, **k) + "p999999\nn%s/Library/Application Support/Claude%s\nn%s/node_modules\n" % (self.root, bundle, self.control)
+            if c[0] == "/bin/ps" and "999999" in c:
+                return time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(time.time() - 3 * 3600)) + "  /x/%s\n" % name
+            return real(*c, **k)
+        g.run = run
+        return g
+
+    def vm_log(self, *lines, hours=3):
+        stamp = time.strftime("%Y/%m/%d %H:%M:%S", time.gmtime(time.time() - hours * 3600))
+        return "[KERNEL] [    0.070510] loop: module load[KERNEL] ed\n[KERNEL] [    0.069000] tun\n[KERNEL] [    8.103045] eth0 up\n" + "".join("[KERNEL] %s %s[KERNEL] \n" % (stamp, l) for l in lines)
+
+    MADE = "[cgroup] created cgroup /sys/fs/cgroup/coworkd/"
+    DONE = "[cgroup] cleaned up cgroup "
+
+    def test_a_virtual_machine_that_runs_nothing_does_not_hold_a_worktree(self):
+        self.age()
+        old = self.vm_log(self.MADE + "oneshot-dead", hours=50)  # the machine was switched off while this ran
+        done = self.vm_log(self.MADE + "oneshot-a1", "[process:oneshot-a1] runs in the spare sandbox spare-b2", self.MADE + "spare-b2", self.DONE + "oneshot-a1", self.DONE + "spa[KERNEL] re-b2")
+        self.vm(old + done, host="oneshot-a1").clean(True)
+        self.assertFalse(self.has(self.control, "node_modules"))
+
+    def test_a_virtual_machine_that_may_be_working_holds_its_worktrees(self):
+        self.age()
+        done = self.vm_log(self.MADE + "oneshot-a1", self.DONE + "oneshot-a1")
+        cases = {
+            "still running": dict(log=self.vm_log(self.MADE + "oneshot-a1", self.DONE + "oneshot-a1", self.MADE + "session-c3")),
+            "running in the spare": dict(log=self.vm_log(self.MADE + "oneshot-a1", self.DONE + "oneshot-a1", "[process:oneshot-a1] runs in the spare sandbox spare-b2")),
+            "start line lost": dict(log=done + self.vm_log("[process:session-c3] started PID 9").split("\n", 3)[3]),
+            "busy a moment ago": dict(log=done, quiet=0.5),
+            "no log": dict(log=""),
+            "log in another form": dict(log="[    0.070510] boot\nall is well\n"),
+            "log of an earlier start": dict(log=self.vm_log(self.MADE + "oneshot-a1", self.DONE + "oneshot-a1", hours=9)),
+            "log cut off after the start": dict(log=done.split("\n", 3)[3]),
+            "log no longer copied": dict(log=done + "[KERNEL] 2026/12/24 04:59:02 [logger] not copying this log to the host (write /dev/hvc0: input/output error)\n"),
+            "started again under the same name": dict(log=done + self.vm_log(self.MADE + "oneshot-a1").split("\n", 3)[3]),
+            "the Mac knows of one more": dict(log=done, host="oneshot-a1 session-c3"),
+            "the Mac started one a moment ago": dict(log=done, host_quiet=0.5),
+            "a program that is no machine": dict(log=done, name="Claude"),
+            "another machine": dict(log=done, bundle="/Docker.raw"),
+        }
+        for name, case in cases.items():
+            with self.subTest(name):
+                self.vm(**case).clean(True)
+                self.assertTrue(self.has(self.control, "node_modules"))
+
+    def test_a_merged_worktree_an_agent_worked_in_stays(self):
+        names = ("parent", "relative", "bare", "asked")
+        t = {n: self.tree(n + "-tree") for n in names}
+        path = self.github(*[(n + "tree", "MERGED", self.head(t[n])) for n in names])
+        self.age()
+        for n in names:
+            self.set_age(t[n], 0.2)
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        self.git("worktree", "add", "-q", "-b", "twin1", self.root + "/.t3/worktrees/one/app")
+        self.git("worktree", "add", "-q", "-b", "twin2", self.root + "/.t3/worktrees/two/app")
+        twins = [self.root + "/.t3/worktrees/%s/app" % n for n in ("one", "two")]
+        for p in twins:
+            self.modules(p)
+        self.age()
+        for n in names:
+            self.set_age(t[n], 0.2)
+        commands = ["cd %s && ls" % t["parent"], "cd ../worktrees/relative-tree && ls", "cat /else/asked-tree-2/a.py", "cd worktrees/two/app && ls", "ls Projects/app"]
+        self.write(self.root + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", self.root) + "/s.jsonl",
+                   "\n".join(json.dumps(l, separators=(",", ":")) for l in [{"type": "assistant", "command": c, "timestamp": now} for c in commands]
+                             + [{"type": "assistant", "command": "cd bare-tree && ls", "cwd": self.root + "/.t3/worktrees", "timestamp": now}]))
+        self.write(self.root + "/.disk-guard/approved")
+        self.write(self.root + "/free", "100")
+        self.guard("check", PATH=path)
+        self.assertFalse(self.has(t["asked"], "node_modules"))
+        for n in names[:3]:
+            self.assertTrue(self.has(t[n], "node_modules"), n)
+        os.makedirs(self.root + "/.claude/projects/locked")
+        os.chmod(self.root + "/.claude/projects/locked", 0)
+        self.write(self.root + "/free", "30")
+        self.guard("check", PATH=path)
+        self.assertTrue(self.has(twins[0], "node_modules"), "not every transcript could be read")
+        os.chmod(self.root + "/.claude/projects/locked", 0o700)
+        os.mkfifo(self.root + "/.claude/projects/locked/pipe.jsonl")
+        self.guard("check", PATH=path)
+        self.assertEqual([self.has(p, "node_modules") for p in twins], [False, True], "two worktrees with the same folder name")
+
+    def test_with_space_a_merge_that_is_taken_back_stops_the_clean(self):
+        self.age()
+        g, answers = self.module(), [True, False]
+        g.free_gb = lambda: 100
+        g.finished = lambda tree: answers.pop(0)
+        g.clean(only_finished=True)
+        self.assertEqual(answers, [])
+        answers += [True, False]
+        g.clean()
+        self.assertEqual(answers, [])
+        self.assertTrue(self.has(self.control, "node_modules"))
+
+    def test_colour_forced_by_the_calling_agent(self):
+        self.write(self.root + "/bin/show", "#!/bin/sh\necho \"$CLICOLOR_FORCE$GH_FORCE_TTY\"\n")
+        os.chmod(self.root + "/bin/show", 0o755)
+        g = self.module()
+        os.environ.update(CLICOLOR_FORCE="1", GH_FORCE_TTY="1")
+        try:
+            self.assertEqual(g.run(self.root + "/bin/show").strip(), "")
+        finally:
+            del os.environ["CLICOLOR_FORCE"], os.environ["GH_FORCE_TTY"]
+
+    def test_no_answer_from_github_leaves_the_idle_rule(self):
+        t = self.tree("t")
+        path = self.github(broken=True)
+        self.age()
+        self.set_age(t, 0.2)
+        self.cleans_only_control(t + "/node_modules", PATH=path)
+
+    def test_empty_folders_and_logs_in_target_do_not_keep_it(self):
+        a, b = self.tree("a"), self.tree("b")
+        for t in (self.control, a, b):
+            self.write(t + "/target/CACHEDIR.TAG")
+            self.write(t + "/target/core.log")
+            os.makedirs(t + "/target/tmp")
+            os.makedirs(t + "/target/fix-tests")
+        self.write(a + "/target/fix-tests/x")
+        self.write(b + "/target/bench.log/results.json")
+        self.age()
+        self.cleans_only_control(a + "/target/fix-tests/x", b + "/target/bench.log/results.json")
+        self.assertFalse(self.has(self.control, "target"))
 
     def test_two_cleans_at_once(self):
         self.age()
