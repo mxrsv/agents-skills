@@ -321,6 +321,9 @@ class Case(unittest.TestCase):
 
     def test_links_from_locked_and_scratch_checkouts_and_made_late(self):
         a, b, late, l = self.tree("a"), self.tree("b"), self.tree("late"), self.tree("locked")
+        c, plain = self.tree("c"), self.tree("plain")  # plain has no build folder of its own, only a link
+        shutil.rmtree(plain + "/node_modules")
+        os.symlink(c + "/node_modules", plain + "/src/deps")
         shutil.rmtree(l + "/node_modules")
         os.symlink(a + "/node_modules", l + "/node_modules")
         self.git("worktree", "lock", l)
@@ -336,7 +339,7 @@ class Case(unittest.TestCase):
         g.survey = then_link
         g.clean(True)
         self.assertFalse(self.has(self.control, "node_modules"))
-        for t in (a, b, late):
+        for t in (a, b, c, late):
             self.assertTrue(self.has(t, "node_modules/m/lib/i.js"), t)
 
     def test_an_agent_that_works_from_the_main_checkout(self):
@@ -571,21 +574,34 @@ class Case(unittest.TestCase):
                 self.assertTrue(self.has(self.control, "node_modules"))
 
     def test_a_merged_worktree_an_agent_worked_in_stays(self):
-        names = ("parent", "relative", "asked")
+        names = ("parent", "relative", "bare", "asked")
         t = {n: self.tree(n + "-tree") for n in names}
         path = self.github(*[(n + "tree", "MERGED", self.head(t[n])) for n in names])
         self.age()
         for n in names:
             self.set_age(t[n], 0.2)
         now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
-        commands = ["cd %s && ls" % t["parent"], "cd ../worktrees/relative-tree && ls", "nothing about it"]
+        self.git("worktree", "add", "-q", "-b", "twin1", self.root + "/.t3/worktrees/one/app")
+        self.git("worktree", "add", "-q", "-b", "twin2", self.root + "/.t3/worktrees/two/app")
+        twins = [self.root + "/.t3/worktrees/%s/app" % n for n in ("one", "two")]
+        for p in twins:
+            self.modules(p)
+        self.age()
+        for n in names:
+            self.set_age(t[n], 0.2)
+        commands = ["cd %s && ls" % t["parent"], "cd ../worktrees/relative-tree && ls", "nothing about it", "cd worktrees/two/app && ls", "ls Projects/app"]
         self.write(self.root + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", self.root) + "/s.jsonl",
-                   "\n".join(json.dumps({"type": "assistant", "command": c, "timestamp": now}, separators=(",", ":")) for c in commands))
+                   "\n".join(json.dumps(l, separators=(",", ":")) for l in [{"type": "assistant", "command": c, "timestamp": now} for c in commands]
+                             + [{"type": "assistant", "command": "cd bare-tree && ls", "cwd": self.root + "/.t3/worktrees", "timestamp": now}]))
         self.write(self.root + "/.disk-guard/approved")
         self.write(self.root + "/free", "100")
         self.guard("check", PATH=path)
         self.assertFalse(self.has(t["asked"], "node_modules"))
-        self.assertTrue(self.has(t["parent"], "node_modules") and self.has(t["relative"], "node_modules"))
+        for n in names[:3]:
+            self.assertTrue(self.has(t[n], "node_modules"), n)
+        self.write(self.root + "/free", "30")
+        self.guard("check", PATH=path)
+        self.assertEqual([self.has(p, "node_modules") for p in twins], [False, True], "two worktrees with the same folder name")
 
     def test_with_space_a_merge_that_is_taken_back_stops_the_clean(self):
         self.age()
@@ -593,6 +609,9 @@ class Case(unittest.TestCase):
         g.free_gb = lambda: 100
         g.finished = lambda tree: answers.pop(0)
         g.clean(only_finished=True)
+        self.assertEqual(answers, [])
+        answers += [True, False]
+        g.clean()
         self.assertEqual(answers, [])
         self.assertTrue(self.has(self.control, "node_modules"))
 

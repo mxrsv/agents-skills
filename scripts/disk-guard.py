@@ -180,7 +180,7 @@ def disposable(tree, folder):
     return bool(ignored) and not git(tree, "ls-files", "--", ":(icase,literal)" + rel).strip()
 
 
-def last_used(tree):
+def last_used(tree, every=()):
     """Newest change to git state or to any file that is not ignored, agent transcript, or test run."""
     gitdir = git_dir(tree)
     paths = [gitdir + "/" + n for n in ("HEAD", "index", "logs/HEAD")]
@@ -205,14 +205,17 @@ def last_used(tree):
     except (ValueError, AttributeError, TypeError) as e:
         raise RuntimeError("load-guard state is unreadable: %s" % e)
     if time.time() - newest > FINISHED_IDLE_DAYS * 86400 and os.path.isdir(chats):  # slow, so only when nothing else shows use
-        newest = max(newest, last_mentioned(tree))
+        newest = max(newest, last_mentioned(tree, every))
     return newest
 
 
-def last_mentioned(tree):
+def last_mentioned(tree, every=()):
     """When an agent, wherever its session was opened, last ran something in this worktree or stood in it. Commands may
-    name it by a relative path, so its folder name is enough; with a common name that keeps it longer, never shorter."""
-    chats, recent, name = USER + "/.claude/projects", [], "/" + os.path.basename(tree)
+    name it by a relative path, so its folder name is enough, or the last two when another checkout has the same name."""
+    parent, base = os.path.split(tree)
+    shared = sum(os.path.basename(o) == base for o in every) > 1
+    chats, recent, name = USER + "/.claude/projects", [], "/%s/%s" % (os.path.basename(parent), base) if shared else "/" + base
+    beside = '"cwd":"%s"' % parent  # from here the bare name is a path
     for path, _, files in os.walk(chats):
         for f in (path + "/" + f for f in files if f.endswith(".jsonl")):
             try:
@@ -222,11 +225,15 @@ def last_mentioned(tree):
                 pass
     newest = 0
     for i in range(0, len(recent), 200):
-        for line in run("/usr/bin/grep", "-hF", "--", name, *recent[i:i + 200], ok=(0, 1)).splitlines():
-            # What tools printed does not count: "git worktree list" names every worktree.
-            if '"type":"assistant"' in line or '"cwd":"%s' % tree in line:
-                for t in re.findall(r'"timestamp":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)', line)[-1:]:
-                    newest = max(newest, datetime.datetime.fromisoformat(t + "+00:00").timestamp())
+        with subprocess.Popen(["/usr/bin/grep", "-hF", "-e", name, "-e", beside, "--", *recent[i:i + 200]], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as grep:
+            for line in grep.stdout:  # one by one: together they can fill a gigabyte
+                line = line.decode("utf-8", "surrogateescape")
+                # What tools printed does not count: "git worktree list" names every worktree.
+                if '"type":"assistant"' in line and (name in line or beside in line and base in line) or '"cwd":"%s' % tree in line:
+                    for t in re.findall(r'"timestamp":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)', line)[-1:]:
+                        newest = max(newest, datetime.datetime.fromisoformat(t + "+00:00").timestamp())
+        if grep.returncode > 1 or grep.returncode < 0:
+            raise RuntimeError("could not read the agent transcripts")
     return newest
 
 
@@ -316,7 +323,7 @@ def inspect(tree, opened, every=()):
         folders, links, repos, unmarked = outputs(tree)
         if not folders:  # nothing to clean, so the slow questions need no answer
             return {"tree": tree, "folders": [], "links": links, "idle": 0, "why": "", "odd": {}, "finished": False}
-        idle = (time.time() - last_used(tree)) / 86400
+        idle = (time.time() - last_used(tree, every)) / 86400
         if idle >= FINISHED_IDLE_DAYS and finished(tree):
             done, limit = True, FINISHED_IDLE_DAYS
         why = "another repo lives inside it" if repos or any(inside(o, tree) and norm(o) != norm(tree) for o in every) else "used %.1f days ago" % idle if idle < limit else ""
@@ -456,7 +463,7 @@ def clean(everything=False, only_finished=False):
             break
         try:
             now = inspect(t["tree"], open_paths(), t["every"])  # someone may have come back since the survey
-            if now["why"] or only_finished and not now["finished"]:
+            if now["why"] or t["finished"] and not now["finished"]:
                 log("KEPT %s: %s" % (t["tree"], now["why"] or "no longer merged"))
                 continue
             with ThreadPoolExecutor(6) as pool:  # and someone may have made a link to it
