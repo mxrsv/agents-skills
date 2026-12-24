@@ -16,9 +16,10 @@ FINISHED_IDLE_DAYS, however much is free: its pull request is merged at this ver
 branch and nothing is uncommitted. Never a main checkout, ~/scratch, ~/.t3/scratch or what a symlink in any of
 these places leads to. When a check fails or cannot be made, the folder stays. A worktree's folders are first moved
 aside together and checked again, so nothing is half deleted.
+Claude's virtual machine holds every shared folder open; that counts as use only while it runs something (vm_is_idle).
 Not seen: scripts that import from another worktree by path, and edits to packages under .build/checkouts.
 """
-import datetime, fcntl, json, os, re, shutil, signal, subprocess, sys, time, unicodedata
+import calendar, collections, datetime, fcntl, json, os, re, shutil, signal, stat, subprocess, sys, time, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 E = os.environ.get
@@ -27,6 +28,8 @@ USER = os.path.realpath(E("DISK_GUARD_ROOT", os.path.expanduser("~")))
 REPOS = [USER + "/Documents/Development", USER + "/Projects"]
 KEEP = [os.path.realpath(USER + p) for p in ("/scratch", "/.t3/scratch")]
 HOME, LOG = USER + "/.disk-guard", USER + "/scripts/logs/disk-guard.log"
+VM_BUNDLE = "/Claude/vm_bundles/claudevm.bundle/"
+VM_LOG, VM_HOST_LOG = (USER + "/Library/Logs/Claude/" + n for n in ("coworkd.log", "cowork_vm_swift.log"))
 LOW_GB, FULL_ENOUGH_GB, IDLE_DAYS = 40, 60, 3
 LOW_IDLE_DAYS = 1  # owner, 2026-12-24: with 3 days, 11 cleans in a row freed nothing while 49 GB sat in worktrees
 FINISHED_IDLE_DAYS = 1 / 24
@@ -42,7 +45,7 @@ KINDS = {
 # What the tools put at the top of these folders; any other name may be someone's own file, so the folder stays.
 USUAL = {
     "target": r"debug|release|clippy|nextest|flycheck\d*|rust-analyzer|CACHEDIR\.TAG|\.rustc_info\.json"
-              r"|\.rustdoc_fingerprint\.json|\.cargo-lock|\.DS_Store|(?:aarch64|arm64\w*|armv\d\w*|x86_64\w*|i686|riscv\w*|thumb\w*|wasm32)-[a-z0-9_-]+|[\w.-]+\.log",
+              r"|\.rustdoc_fingerprint\.json|\.cargo-lock|\.DS_Store|(?:aarch64|arm64\w*|armv\d\w*|x86_64\w*|i686|riscv\w*|thumb\w*|wasm32)-[a-z0-9_-]+",
     ".build": r"debug|release|out|checkouts|repositories|artifacts|plugins|registry|index-build|prebuilts|CACHEDIR\.TAG|manifest\.(?:pif|db)"
               r"|build\.db|workspace-state\.json|plugin-tools\.yaml|(?:debug|release)\.yaml|\.lock|\.buildSystem_\w+|\.DS_Store|[^/]+\.app|(?:arm64\w*|x86_64)-apple-[a-z0-9.]+",
 }
@@ -53,8 +56,8 @@ SKIPPED = []  # repos git could not answer for
 
 
 def run(*cmd, ok=(0,)):
-    # Git variables of a calling hook would point every check at another repo.
-    env = dict({k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, LC_ALL="en_US.UTF-8")
+    # Git variables of a calling hook would point every check at another repo; forced colour would garble gh's answer.
+    env = dict({k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in ("CLICOLOR_FORCE", "GH_FORCE_TTY")}, LC_ALL="en_US.UTF-8")
     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, env=env)
     if r.returncode not in ok:
         raise RuntimeError("%s: exit %d" % (" ".join(cmd[:6]), r.returncode))
@@ -145,7 +148,8 @@ def look_through(folder):
         full, usual = folder + "/" + n, USUAL.get(kind)
         plain = not os.path.isdir(full)
         empty = kind == "target" and os.path.isdir(full) and not os.path.islink(full) and not os.listdir(full)  # cargo leaves tmp
-        if (usual and not empty and not re.fullmatch(usual, n) or kind == "node_modules" and plain and not n.startswith(".")
+        output = kind == "target" and plain and n.endswith(".log")  # what a build printed
+        if (usual and not empty and not output and not re.fullmatch(usual, n) or kind == "node_modules" and plain and not n.startswith(".")
                 or n.endswith(".app") and not os.path.exists(full + "/Contents/Info.plist") or plain and re.search(r"-(?:apple|linux|unknown|pc)", n)):
             why = "%s holds %s, which its tool did not make" % (kind, n)
     fetched = (folder + "/checkouts/", folder + "/repositories/") if folder.endswith("/.build") else ()
@@ -176,7 +180,7 @@ def disposable(tree, folder):
     return bool(ignored) and not git(tree, "ls-files", "--", ":(icase,literal)" + rel).strip()
 
 
-def last_used(tree):
+def last_used(tree, every=()):
     """Newest change to git state or to any file that is not ignored, agent transcript, or test run."""
     gitdir = git_dir(tree)
     paths = [gitdir + "/" + n for n in ("HEAD", "index", "logs/HEAD")]
@@ -201,23 +205,39 @@ def last_used(tree):
     except (ValueError, AttributeError, TypeError) as e:
         raise RuntimeError("load-guard state is unreadable: %s" % e)
     if time.time() - newest > FINISHED_IDLE_DAYS * 86400 and os.path.isdir(chats):  # slow, so only when nothing else shows use
-        newest = max(newest, last_mentioned(tree, gitdir.split("/.git/worktrees/")[0]))
+        newest = max(newest, last_mentioned(tree, every))
     return newest
 
 
-def last_mentioned(tree, main):
-    """When an agent working from the main checkout last ran something in this worktree, or stood in it."""
-    chats, name, recent = USER + "/.claude/projects", re.sub(r"[^A-Za-z0-9]", "-", main), []
-    for d in [d for d in os.listdir(chats) if d == name or d.startswith(name + "-")]:
-        for path, _, files in os.walk(chats + "/" + d):
-            recent += [p for p in (path + "/" + f for f in files if f.endswith(".jsonl")) if time.time() - os.lstat(p).st_mtime < IDLE_DAYS * 86400]
+def last_mentioned(tree, every=()):
+    """When an agent, wherever its session was opened, last ran something in this worktree or stood in it. Commands may
+    name it by a relative path, so its folder name is enough, or the last two when another checkout has the same name."""
+    parent, base = os.path.split(tree)
+    shared = sum(os.path.basename(o) == base for o in every) > 1
+    chats, recent, name = USER + "/.claude/projects", [], "/%s/%s" % (os.path.basename(parent), base) if shared else "/" + base
+    whole = re.compile(re.escape(name) + r"(?![\w.-])")
+    beside = '"cwd":"%s"' % parent  # from here the bare name is a path
+    def unreadable(e):  # a folder that cannot be read may hold the very session
+        raise e
+    for path, _, files in os.walk(chats, onerror=unreadable):
+        for f in (path + "/" + f for f in files if f.endswith(".jsonl")):
+            try:
+                info = os.lstat(f)
+                if stat.S_ISREG(info.st_mode) and time.time() - info.st_mtime < IDLE_DAYS * 86400:
+                    recent.append(f)
+            except FileNotFoundError:  # a session was just removed
+                pass
     newest = 0
     for i in range(0, len(recent), 200):
-        for line in run("/usr/bin/grep", "-hF", "--", tree, *recent[i:i + 200], ok=(0, 1)).splitlines():
-            # What tools printed does not count: "git worktree list" names every worktree.
-            if '"type":"assistant"' in line or '"cwd":"%s' % tree in line:
-                for t in re.findall(r'"timestamp":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)', line)[-1:]:
-                    newest = max(newest, datetime.datetime.fromisoformat(t + "+00:00").timestamp())
+        with subprocess.Popen(["/usr/bin/grep", "-hF", "-e", name, "-e", beside, "--", *recent[i:i + 200]], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as grep:
+            for line in grep.stdout:  # one by one: together they can fill a gigabyte
+                line = line.decode("utf-8", "surrogateescape")
+                # What tools printed does not count: "git worktree list" names every worktree.
+                if '"type":"assistant"' in line and (whole.search(line) or beside in line and base in line) or '"cwd":"%s' % tree in line:
+                    for t in re.findall(r'"timestamp":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)', line)[-1:]:
+                        newest = max(newest, datetime.datetime.fromisoformat(t + "+00:00").timestamp())
+        if grep.returncode > 1 or grep.returncode < 0:
+            raise RuntimeError("could not read the agent transcripts")
     return newest
 
 
@@ -229,7 +249,7 @@ def finished(tree):
         repo = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", origin)
         if not branch or not repo or git(tree, "status", "--porcelain").strip():
             return False
-        prs = json.loads(run(shutil.which("gh") or "/opt/homebrew/bin/gh", "pr", "list", "-R", repo[1], "--head", branch, "--state", "all", "--json", "state,headRefOid"))
+        prs = json.loads(run(shutil.which("gh") or "/opt/homebrew/bin/gh", "pr", "list", "-R", repo[1], "--head", branch, "--state", "all", "--limit", "200", "--json", "state,headRefOid"))
         head = git(tree, "rev-parse", "HEAD").strip()
         return any(p["state"] == "MERGED" and p["headRefOid"] == head for p in prs) and not any(p["state"] == "OPEN" for p in prs)
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
@@ -244,10 +264,52 @@ def git_dir(tree):
     return path
 
 
+def vm_is_idle(pid):
+    """Whether Claude's virtual machine has run nothing for an hour. It shares the project folders and keeps every folder
+    it once looked at open until it stops, so an open folder says nothing about use. Its log names a cgroup for each
+    command, once made and once cleaned up; the Mac keeps its own list of what it started. Anything unclear counts as busy."""
+    try:
+        started, name = re.fullmatch(r"(\w+ +\w+ +\d+ +[\d:]+ +\d{4}) +(.*)", run("/bin/ps", "-o", "lstart=,comm=", "-p", pid).strip()).groups()
+        started = time.mktime(time.strptime(started, "%a %b %d %H:%M:%S %Y"))
+        if not name.endswith("/com.apple.Virtualization.VirtualMachine") or time.time() - max(map(os.path.getmtime, (VM_LOG, VM_HOST_LOG))) < FINISHED_IDLE_DAYS * 86400:
+            return False  # the times of the files, because the clock inside the machine stops while the Mac sleeps
+        with open(VM_LOG, errors="replace") as f:
+            text = re.sub(r"\[KERNEL\] ?", "", f.read())  # it is also put in the middle of words
+        with open(VM_HOST_LOG, errors="replace") as f:
+            spawned = re.findall(r"^\[VM\] (\S+ \S+) \[info\] Process spawned: id=(\S+)", f.read(), re.M)
+        start, up = None, 0  # since the last start: there the seconds the machine has been up begin again
+        for m in re.finditer(r"^\[ *(\d+\.\d+)\]", text, re.M):
+            if float(m[1]) < 1 and (start is None or up > 5):
+                start = m.start()
+            up = float(m[1])
+        if start is None:
+            return False  # the log was cut off, so a command from before may still run
+        text = text[start:]
+        made = re.findall(r"(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d) \[cgroup\] created cgroup \S*/coworkd/(\S+)", text)
+        if not any(calendar.timegm(time.strptime(at, "%Y/%m/%d %H:%M:%S")) >= started - 60 for at, _ in made):
+            return False
+        logger = re.findall(r"\[logger\] (.*)", text)
+        if logger and logger[-1].startswith("not copying"):
+            return False
+        gone = collections.Counter(re.findall(r"\[cgroup\] cleaned up cgroup (\S+)", text))
+        named = re.findall(r"\[process:([^\]\s]+)\]", text) + re.findall(r"spare sandbox (\S+)", text)
+        named += [i for at, i in spawned if time.mktime(time.strptime(at, "%Y-%m-%d %H:%M:%S")) >= started - 5]
+        return all(gone[i] for i in named) and all(gone[i] >= n for i, n in collections.Counter(i for _, i in made).items())
+    except (AttributeError, ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+        log("ERROR could not tell what the virtual machine does: %s" % e)
+        return False
+
+
 def open_paths():
     # lsof exits 1 when it could not read some process; the lines it did print are still right.
     lines = run("/usr/sbin/lsof", "-nP", "-w", "-u", str(os.getuid()), "-Fpn", ok=(0, 1)).splitlines()
-    found = {l[1:] for l in lines if l.startswith("n/")}
+    held, pid = {}, ""
+    for l in lines:
+        if l.startswith("p"):
+            pid = l[1:]
+        elif l.startswith("n/"):
+            held.setdefault(pid, set()).add(l[1:])
+    found = {p for pid, paths in held.items() if not (any(VM_BUNDLE in p for p in paths) and vm_is_idle(pid)) for p in paths}
     running = len(run("/bin/ps", "-U", str(os.getuid()), "-o", "pid=").split())
     if not found or sum(l.startswith("p") for l in lines) < running / 2:  # in a sandbox lsof sees only a few processes
         raise RuntimeError("cannot tell which files are open")
@@ -263,8 +325,10 @@ def inspect(tree, opened, every=()):
     folders, links, idle, odd, done, limit = [], [], 0, {}, False, idle_limit
     try:
         folders, links, repos, unmarked = outputs(tree)
-        idle = (time.time() - last_used(tree)) / 86400
-        if folders and idle >= FINISHED_IDLE_DAYS and finished(tree):
+        if not folders:  # nothing to clean, so the slow questions need no answer
+            return {"tree": tree, "folders": [], "links": links, "idle": 0, "why": "", "odd": {}, "finished": False}
+        idle = (time.time() - last_used(tree, every)) / 86400
+        if idle >= FINISHED_IDLE_DAYS and finished(tree):
             done, limit = True, FINISHED_IDLE_DAYS
         why = "another repo lives inside it" if repos or any(inside(o, tree) and norm(o) != norm(tree) for o in every) else "used %.1f days ago" % idle if idle < limit else ""
         if not why:
@@ -403,8 +467,8 @@ def clean(everything=False, only_finished=False):
             break
         try:
             now = inspect(t["tree"], open_paths(), t["every"])  # someone may have come back since the survey
-            if now["why"]:
-                log("KEPT %s: %s" % (t["tree"], now["why"]))
+            if now["why"] or t["finished"] and not now["finished"]:
+                log("KEPT %s: %s" % (t["tree"], now["why"] or "no longer merged"))
                 continue
             with ThreadPoolExecutor(6) as pool:  # and someone may have made a link to it
                 links = {l for found in pool.map(links_of, t["places"]) for l in found}
