@@ -512,6 +512,54 @@ class Case(unittest.TestCase):
             self.assertTrue(self.has(t[n], "node_modules"), n)
         self.assertTrue(self.has(self.control, "node_modules"), "there was space, so an idle one without a merge stays")
 
+    def vm(self, log, quiet=2, bundle="/vm_bundles/claudevm.bundle/rootfs.img", started=None):
+        """A guard that sees Claude's virtual machine hold the control worktree open; the machine started three hours ago."""
+        path = self.root + "/Library/Logs/Claude/coworkd.log"
+        self.write(path, log)
+        os.utime(path, (time.time() - quiet * 3600,) * 2)
+        g = self.module()
+        real = g.run
+        def run(*c, **k):
+            if "lsof" in c[0]:
+                return real(*c, **k) + "p999999\nn%s/Library/Application Support/Claude%s\nn%s/node_modules\n" % (self.root, bundle, self.control)
+            if c[0] == "/bin/ps" and "999999" in c:
+                return time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(started or time.time() - 3 * 3600)) + "  /x/com.apple.Virtualization.VirtualMachine\n"
+            return real(*c, **k)
+        g.run = run
+        return g
+
+    def vm_log(self, *lines, hours=3):
+        stamp = time.strftime("%Y/%m/%d %H:%M:%S", time.gmtime(time.time() - hours * 3600))
+        return "[KERNEL] [    0.070510] loop: module load[KERNEL] ed\n[KERNEL] [    0.069000] tun\n[KERNEL] [    8.103045] eth0 up\n" + "".join("[KERNEL] %s %s[KERNEL] \n" % (stamp, l) for l in lines)
+
+    MADE = "[cgroup] created cgroup /sys/fs/cgroup/coworkd/"
+    DONE = "[cgroup] cleaned up cgroup "
+
+    def test_a_virtual_machine_that_runs_nothing_does_not_hold_a_worktree(self):
+        self.age()
+        old = self.vm_log(self.MADE + "oneshot-dead", hours=50)  # the machine was switched off while this ran
+        done = self.vm_log(self.MADE + "oneshot-a1", "[process:oneshot-a1] runs in the spare sandbox spare-b2", self.MADE + "spare-b2", self.DONE + "oneshot-a1", self.DONE + "spa[KERNEL] re-b2")
+        self.vm(old + done).clean(True)
+        self.assertFalse(self.has(self.control, "node_modules"))
+
+    def test_a_virtual_machine_that_may_be_working_holds_its_worktrees(self):
+        self.age()
+        done = self.vm_log(self.MADE + "oneshot-a1", self.DONE + "oneshot-a1")
+        cases = {
+            "still running": dict(log=self.vm_log(self.MADE + "oneshot-a1", self.DONE + "oneshot-a1", self.MADE + "session-c3")),
+            "running in the spare": dict(log=self.vm_log(self.MADE + "oneshot-a1", self.DONE + "oneshot-a1", "[process:oneshot-a1] runs in the spare sandbox spare-b2")),
+            "start line lost": dict(log=done + self.vm_log("[process:session-c3] started PID 9").split("\n", 3)[3]),
+            "busy a moment ago": dict(log=done, quiet=0.5),
+            "no log": dict(log=""),
+            "log in another form": dict(log="[    0.070510] boot\nall is well\n"),
+            "log of an earlier start": dict(log=self.vm_log(self.MADE + "oneshot-a1", self.DONE + "oneshot-a1", hours=9)),
+            "another machine": dict(log=done, bundle="/Docker.raw"),
+        }
+        for name, case in cases.items():
+            with self.subTest(name):
+                self.vm(**case).clean(True)
+                self.assertTrue(self.has(self.control, "node_modules"))
+
     def test_no_answer_from_github_leaves_the_idle_rule(self):
         t = self.tree("t")
         path = self.github(broken=True)

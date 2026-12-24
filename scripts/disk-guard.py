@@ -16,9 +16,10 @@ FINISHED_IDLE_DAYS, however much is free: its pull request is merged at this ver
 branch and nothing is uncommitted. Never a main checkout, ~/scratch, ~/.t3/scratch or what a symlink in any of
 these places leads to. When a check fails or cannot be made, the folder stays. A worktree's folders are first moved
 aside together and checked again, so nothing is half deleted.
+Claude's virtual machine holds every shared folder open; that counts as use only while it runs something (vm_is_idle).
 Not seen: scripts that import from another worktree by path, and edits to packages under .build/checkouts.
 """
-import datetime, fcntl, json, os, re, shutil, signal, subprocess, sys, time, unicodedata
+import calendar, datetime, fcntl, json, os, re, shutil, signal, subprocess, sys, time, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 E = os.environ.get
@@ -27,6 +28,7 @@ USER = os.path.realpath(E("DISK_GUARD_ROOT", os.path.expanduser("~")))
 REPOS = [USER + "/Documents/Development", USER + "/Projects"]
 KEEP = [os.path.realpath(USER + p) for p in ("/scratch", "/.t3/scratch")]
 HOME, LOG = USER + "/.disk-guard", USER + "/scripts/logs/disk-guard.log"
+VM_BUNDLE, VM_LOG = "/Claude/vm_bundles/claudevm.bundle/", USER + "/Library/Logs/Claude/coworkd.log"
 LOW_GB, FULL_ENOUGH_GB, IDLE_DAYS = 40, 60, 3
 LOW_IDLE_DAYS = 1  # owner, 2026-12-24: with 3 days, 11 cleans in a row freed nothing while 49 GB sat in worktrees
 FINISHED_IDLE_DAYS = 1 / 24
@@ -244,10 +246,43 @@ def git_dir(tree):
     return path
 
 
+def vm_is_idle(pid):
+    """Whether Claude's virtual machine has run nothing for an hour. It shares the project folders and keeps every folder
+    it once looked at open until it stops, so an open folder says nothing about use. Its log names a cgroup for each
+    command, once made and once cleaned up. Anything unclear counts as busy."""
+    try:
+        started, name = re.fullmatch(r"(\w+ +\w+ +\d+ +[\d:]+ +\d{4}) +(.*)", run("/bin/ps", "-o", "lstart=,comm=", "-p", pid).strip()).groups()
+        started = time.mktime(time.strptime(started, "%a %b %d %H:%M:%S %Y"))
+        if not name.endswith("/com.apple.Virtualization.VirtualMachine") or time.time() - os.path.getmtime(VM_LOG) < FINISHED_IDLE_DAYS * 86400:
+            return False  # the time of the file, because the clock inside the machine stops while the Mac sleeps
+        with open(VM_LOG, errors="replace") as f:
+            text = re.sub(r"\[KERNEL\] ?", "", f.read())  # it is also put in the middle of words
+        start = up = 0  # since the last start: there the seconds the machine has been up begin again
+        for m in re.finditer(r"^\[ *(\d+\.\d+)\]", text, re.M):
+            if float(m[1]) < 1 and up > 5:
+                start = m.start()
+            up = float(m[1])
+        text = text[start:]
+        made = re.findall(r"(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d) \[cgroup\] created cgroup \S*/coworkd/(\S+)", text)
+        if not any(calendar.timegm(time.strptime(at, "%Y/%m/%d %H:%M:%S")) >= started - 60 for at, _ in made):
+            return False
+        named = {i for _, i in made} | set(re.findall(r"\[process:([^\]\s]+)\]", text)) | set(re.findall(r"spare sandbox (\S+)", text))
+        return named <= set(re.findall(r"\[cgroup\] cleaned up cgroup (\S+)", text))
+    except (AttributeError, ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+        log("ERROR could not tell what the virtual machine does: %s" % e)
+        return False
+
+
 def open_paths():
     # lsof exits 1 when it could not read some process; the lines it did print are still right.
     lines = run("/usr/sbin/lsof", "-nP", "-w", "-u", str(os.getuid()), "-Fpn", ok=(0, 1)).splitlines()
-    found = {l[1:] for l in lines if l.startswith("n/")}
+    held, pid = {}, ""
+    for l in lines:
+        if l.startswith("p"):
+            pid = l[1:]
+        elif l.startswith("n/"):
+            held.setdefault(pid, set()).add(l[1:])
+    found = {p for pid, paths in held.items() if not (any(VM_BUNDLE in p for p in paths) and vm_is_idle(pid)) for p in paths}
     running = len(run("/bin/ps", "-U", str(os.getuid()), "-o", "pid=").split())
     if not found or sum(l.startswith("p") for l in lines) < running / 2:  # in a sandbox lsof sees only a few processes
         raise RuntimeError("cannot tell which files are open")
