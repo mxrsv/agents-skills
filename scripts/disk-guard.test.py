@@ -589,7 +589,7 @@ class Case(unittest.TestCase):
         self.age()
         for n in names:
             self.set_age(t[n], 0.2)
-        commands = ["cd %s && ls" % t["parent"], "cd ../worktrees/relative-tree && ls", "nothing about it", "cd worktrees/two/app && ls", "ls Projects/app"]
+        commands = ["cd %s && ls" % t["parent"], "cd ../worktrees/relative-tree && ls", "cat /else/asked-tree-2/a.py", "cd worktrees/two/app && ls", "ls Projects/app"]
         self.write(self.root + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", self.root) + "/s.jsonl",
                    "\n".join(json.dumps(l, separators=(",", ":")) for l in [{"type": "assistant", "command": c, "timestamp": now} for c in commands]
                              + [{"type": "assistant", "command": "cd bare-tree && ls", "cwd": self.root + "/.t3/worktrees", "timestamp": now}]))
@@ -599,7 +599,13 @@ class Case(unittest.TestCase):
         self.assertFalse(self.has(t["asked"], "node_modules"))
         for n in names[:3]:
             self.assertTrue(self.has(t[n], "node_modules"), n)
+        os.makedirs(self.root + "/.claude/projects/locked")
+        os.chmod(self.root + "/.claude/projects/locked", 0)
         self.write(self.root + "/free", "30")
+        self.guard("check", PATH=path)
+        self.assertTrue(self.has(twins[0], "node_modules"), "not every transcript could be read")
+        os.chmod(self.root + "/.claude/projects/locked", 0o700)
+        os.mkfifo(self.root + "/.claude/projects/locked/pipe.jsonl")
         self.guard("check", PATH=path)
         self.assertEqual([self.has(p, "node_modules") for p in twins], [False, True], "two worktrees with the same folder name")
 

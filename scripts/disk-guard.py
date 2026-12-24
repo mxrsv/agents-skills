@@ -19,7 +19,7 @@ aside together and checked again, so nothing is half deleted.
 Claude's virtual machine holds every shared folder open; that counts as use only while it runs something (vm_is_idle).
 Not seen: scripts that import from another worktree by path, and edits to packages under .build/checkouts.
 """
-import calendar, collections, datetime, fcntl, json, os, re, shutil, signal, subprocess, sys, time, unicodedata
+import calendar, collections, datetime, fcntl, json, os, re, shutil, signal, stat, subprocess, sys, time, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 E = os.environ.get
@@ -215,11 +215,15 @@ def last_mentioned(tree, every=()):
     parent, base = os.path.split(tree)
     shared = sum(os.path.basename(o) == base for o in every) > 1
     chats, recent, name = USER + "/.claude/projects", [], "/%s/%s" % (os.path.basename(parent), base) if shared else "/" + base
+    whole = re.compile(re.escape(name) + r"(?![\w.-])")
     beside = '"cwd":"%s"' % parent  # from here the bare name is a path
-    for path, _, files in os.walk(chats):
+    def unreadable(e):  # a folder that cannot be read may hold the very session
+        raise e
+    for path, _, files in os.walk(chats, onerror=unreadable):
         for f in (path + "/" + f for f in files if f.endswith(".jsonl")):
             try:
-                if time.time() - os.lstat(f).st_mtime < IDLE_DAYS * 86400:
+                info = os.lstat(f)
+                if stat.S_ISREG(info.st_mode) and time.time() - info.st_mtime < IDLE_DAYS * 86400:
                     recent.append(f)
             except FileNotFoundError:  # a session was just removed
                 pass
@@ -229,7 +233,7 @@ def last_mentioned(tree, every=()):
             for line in grep.stdout:  # one by one: together they can fill a gigabyte
                 line = line.decode("utf-8", "surrogateescape")
                 # What tools printed does not count: "git worktree list" names every worktree.
-                if '"type":"assistant"' in line and (name in line or beside in line and base in line) or '"cwd":"%s' % tree in line:
+                if '"type":"assistant"' in line and (whole.search(line) or beside in line and base in line) or '"cwd":"%s' % tree in line:
                     for t in re.findall(r'"timestamp":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)', line)[-1:]:
                         newest = max(newest, datetime.datetime.fromisoformat(t + "+00:00").timestamp())
         if grep.returncode > 1 or grep.returncode < 0:
@@ -245,7 +249,7 @@ def finished(tree):
         repo = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", origin)
         if not branch or not repo or git(tree, "status", "--porcelain").strip():
             return False
-        prs = json.loads(run(shutil.which("gh") or "/opt/homebrew/bin/gh", "pr", "list", "-R", repo[1], "--head", branch, "--state", "all", "--json", "state,headRefOid"))
+        prs = json.loads(run(shutil.which("gh") or "/opt/homebrew/bin/gh", "pr", "list", "-R", repo[1], "--head", branch, "--state", "all", "--limit", "200", "--json", "state,headRefOid"))
         head = git(tree, "rev-parse", "HEAD").strip()
         return any(p["state"] == "MERGED" and p["headRefOid"] == head for p in prs) and not any(p["state"] == "OPEN" for p in prs)
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
