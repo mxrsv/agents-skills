@@ -10,12 +10,11 @@ render() { bash "$src/scripts/render-agent-rules.sh" "$@"; }
 render
 render --check
 render --cloud > "$HOME/setup.sh"
-git -C "$src" archive --prefix=agents-skills-main/ HEAD | gzip > "$HOME/repo.tar.gz"
-AGENT_RULES_ARCHIVE="file://$HOME/repo.tar.gz" bash "$HOME/setup.sh"
+AGENT_RULES_RAW="file://$src" bash "$HOME/setup.sh"
 [ -s "$HOME/.claude/skills/tdd/SKILL.md" ] && [ -s "$HOME/.claude/agents/read-only-reviewer.md" ]
 [ ! -e "$HOME/.claude/rules/workflow.md" ] # inlined; a copy would load twice
 # A failed download still exits zero and leaves the owner's instructions in place.
-HOME="$sandbox/offline" AGENT_RULES_ARCHIVE="file://$HOME/none.tar.gz" bash "$HOME/setup.sh" 2>/dev/null | grep -q 'could not download'
+HOME="$sandbox/offline" AGENT_RULES_RAW="file://$HOME/none" bash -e "$HOME/setup.sh" 2>/dev/null | grep -q 'could not download'
 [ -s "$sandbox/offline/.claude/CLAUDE.md" ]
 for f in "$HOME/.codex/AGENTS.md" "$HOME/.gemini/GEMINI.md" "$HOME/.claude/CLAUDE.md"; do
   grep -Fxq '# Workflow' "$f"

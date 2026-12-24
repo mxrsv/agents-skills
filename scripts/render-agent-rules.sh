@@ -25,8 +25,8 @@ EOF_MARK="__AGENT_RULES_EOF__"
 # What a cloud VM downloads from the public repo at setup, instead of carrying it in the script: the script box
 # takes a file of at most 64 KB. CLAUDE.md is private, so it is the only file the script itself contains.
 # Always-loaded rules are inlined in CLAUDE.md; downloading them too would load them twice.
-CLOUD_ARCHIVE="https://codeload.github.com/mxrsv/agents-skills/tar.gz/refs/heads/main"
-CLOUD_PATHS="agents rules/docs.md rules/frontend.md rules/github-actions.md rules-on-demand/visual-defaults.md templates/mock-shell.html templates/mock-shell.v1.html scripts/check-mock-shell.sh scripts/check-mock-render.mjs scripts/check-mock-css.mjs scripts/mock-gate.mjs scripts/mock-gate-brief.md scripts/mock-gate-fit-brief.md scripts/mock-inventory.mjs scripts/mock-lib.mjs scripts/mock-parity.mjs scripts/mock-stamp.sh scripts/layout-check.mjs scripts/docs-anchors.sh skills/build-review skills/detail-review skills/grilling skills/kyant-intent skills/kyant-ui-rules skills/mock-review skills/polish-pass skills/run-agents skills/tdd skills/write-rule"
+CLOUD_RAW="https://raw.githubusercontent.com/mxrsv/agents-skills/main"
+CLOUD_PATHS="agents rules/docs.md rules/frontend.md rules/github-actions.md rules-on-demand/visual-defaults.md templates/spec.template.md templates/mock-shell.html templates/mock-shell.v1.html scripts/check-mock-shell.sh scripts/check-mock-render.mjs scripts/check-mock-css.mjs scripts/mock-inventory.mjs scripts/mock-lib.mjs scripts/mock-stamp.sh scripts/layout-check.mjs scripts/docs-anchors.sh skills/build-review skills/detail-review skills/grilling skills/kyant-intent skills/kyant-ui-rules skills/mock-review skills/polish-pass skills/run-agents skills/tdd skills/write-rule"
 CLOUD_MAX_BYTES=64000
 # Antigravity truncates a rule file over 24,000 bytes on a line boundary; refuse instead of losing the tail.
 GEMINI_MAX_BYTES=24000
@@ -184,22 +184,23 @@ render_cloud_setup() {
   echo '# This overwrites ~/.claude files, so it must never run where they are the source.'
   echo 'if [ -e "$HOME/.claude/.git" ]; then echo "❌ ~/.claude is the source repo here; this script is for a cloud VM only" >&2; exit 1; fi'
   printf '%s\n' "$rules" | emit_file CLAUDE.md
+  files=$(git -C "$SRC" ls-files -- $CLOUD_PATHS)
   cat <<SETUP
-# Rules, agents and skills come from the owner's public repo. A failed download never blocks the session.
-paths="$CLOUD_PATHS"
+# Rules, agents and skills come from the owner's public repo, file by file: the cloud GitHub proxy answers 403 for an
+# archive of a repo that is not attached to the session. A failed download never blocks the session.
+files="$files"
 src=\$(mktemp -d)
-if curl -fsSL --retry 2 --max-time 60 -o "\$src.tgz" "\${AGENT_RULES_ARCHIVE:-$CLOUD_ARCHIVE}" && tar -xzf "\$src.tgz" -C "\$src" --strip-components=1; then
-  for p in \$paths; do
-    [ -e "\$src/\$p" ] || { echo "⚠️ not in the repo: \$p"; continue; }
-    mkdir -p "\$HOME/.claude/\$(dirname "\$p")"
-    rm -rf "\$HOME/.claude/\$p"
-    cp -R "\$src/\$p" "\$HOME/.claude/\$p"
-  done
-  echo "✅ wrote ~/.claude/CLAUDE.md, rules, agents and skills for cloud sessions"
-else
-  echo "⚠️ could not download mxrsv/agents-skills: only ~/.claude/CLAUDE.md was written"
-fi
-rm -rf "\$src" "\$src.tgz"
+printf '%s\n' \$files | xargs -P 8 -I{} curl -fsSL --retry 3 --retry-all-errors --max-time 20 --retry-max-time 20 --remove-on-error --create-dirs -o "\$src/{}" "\${AGENT_RULES_RAW:-$CLOUD_RAW}/{}" || true
+missing=0
+for f in \$files; do
+  [ -s "\$src/\$f" ] || { missing=\$((missing + 1)); continue; }
+  mkdir -p "\$HOME/.claude/\$(dirname "\$f")"
+  cp "\$src/\$f" "\$HOME/.claude/\$f"
+  case "\$f" in *.sh) chmod +x "\$HOME/.claude/\$f" ;; esac
+done
+if [ "\$missing" = 0 ]; then echo "✅ wrote ~/.claude/CLAUDE.md, rules, agents and skills for cloud sessions"
+else echo "⚠️ could not download \$missing files from mxrsv/agents-skills"; fi
+rm -rf "\$src"
 true
 SETUP
 }
