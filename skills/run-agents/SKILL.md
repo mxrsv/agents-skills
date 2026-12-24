@@ -46,7 +46,7 @@ sit in those paths), update the spec's `## Status`, start the next wave. Waiting
 Stop only for:
 
 - an irreversible or outward-facing action not already authorized, such as release, publish, force-push
-  or deleting the owner's data (push, merge and deploy of verified work need no ask, `~/.claude/CLAUDE.md`).
+  or deleting the owner's data (side-branch pushes and PRs of verified work need no ask; merge and deploy follow `~/.claude/CLAUDE.md`).
   A dev-switch track they approved counts; temp files you made do not;
 - something only the owner can do, such as a login;
 - a UI direction requiring a mock under `rules/frontend.md` with no chosen direction: render the mocks, stop once, then build through;
