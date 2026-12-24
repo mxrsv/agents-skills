@@ -136,8 +136,9 @@ class Case(unittest.TestCase):
         self.write(self.root + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", t["chatted"]) + "/s.jsonl")
         self.cleans_only_control(*[p + "/node_modules/m/lib/i.js" for p in t.values()])
 
-    def test_two_days_are_not_enough(self):
+    def test_two_days_are_not_enough_while_there_is_space(self):
         self.age()
+        self.write(self.root + "/free", "45")
         t = self.tree("young")
         for p, ds, fs in list(os.walk(t)) + list(os.walk(self.repo + "/.git/worktrees/young")):
             for n in ds + fs + ["."]:
@@ -427,7 +428,7 @@ class Case(unittest.TestCase):
                 for n in ds + fs + ["."]:
                     os.utime(os.path.join(p, n), (when, when), follow_symlinks=False)
 
-    def test_one_idle_day_is_enough_when_space_is_tight(self):
+    def test_one_idle_day_is_enough_when_space_is_low(self):
         t, today, named = self.tree("yesterday"), self.tree("today"), self.tree("named")
         self.age()
         self.set_age(t, 1.5)
@@ -436,11 +437,11 @@ class Case(unittest.TestCase):
         self.write(self.root + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", self.repo) + "/s.jsonl", json.dumps(
             {"type": "assistant", "command": "cd " + named, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())}, separators=(",", ":")))
         self.write(self.root + "/.disk-guard/approved")
-        self.write(self.root + "/free", "21")
-        self.guard("check")
+        self.write(self.root + "/free", "41")
+        self.guard("clean")
         self.assertFalse(self.has(self.control, "node_modules"))
         self.assertTrue(self.has(t, "node_modules"))
-        self.write(self.root + "/free", "19")
+        self.write(self.root + "/free", "39")
         self.guard("check")
         self.assertFalse(self.has(t, "node_modules"))
         self.assertTrue(self.has(today, "node_modules") and self.has(named, "node_modules"))
@@ -468,6 +469,67 @@ class Case(unittest.TestCase):
             self.guard("alert")
             told.append(self.log().count("TOLD OWNER"))
         self.assertEqual(told, [1, 2, 2, 2, 3, 3, 4])
+
+    def github(self, *prs, broken=False):
+        """A gh that knows these pull requests (branch, state, commit); returns the PATH that finds it."""
+        self.git("remote", "add", "origin", "https://github.com/o/app.git")
+        answers = {}
+        for branch, state, oid in prs:
+            answers.setdefault(branch, []).append({"state": state, "headRefOid": oid})
+        self.write(self.root + "/bin/gh", "#!/usr/bin/python3\nimport json, sys\na = sys.argv\nassert a[a.index('-R') + 1] == 'o/app'\n"
+                   + ("sys.exit(1)\n" if broken else "print(json.dumps(%r.get(a[a.index('--head') + 1], [])))\n" % answers))
+        os.chmod(self.root + "/bin/gh", 0o755)
+        return self.root + "/bin:/usr/bin:/bin"
+
+    def head(self, tree):
+        return subprocess.run(["git", "-C", tree, "rev-parse", "HEAD"], env=ENV, stdout=subprocess.PIPE, check=True).stdout.decode().strip()
+
+    def test_a_merged_worktree_goes_after_an_hour_even_with_space(self):
+        names = ("merged", "ahead", "dirty", "open", "again", "closed", "busy", "fresh", "none")
+        t = {n: self.tree(n) for n in names}
+        old = self.head(t["ahead"])
+        self.write(t["ahead"] + "/src/more.js")
+        self.commit(t["ahead"])
+        self.write(t["dirty"] + "/src/new.js")
+        path = self.github(*[(n, "MERGED", self.head(t[n])) for n in ("merged", "dirty", "busy", "fresh", "again")], ("ahead", "MERGED", old),
+                           ("again", "OPEN", self.head(t["again"])), ("open", "OPEN", self.head(t["open"])), ("closed", "CLOSED", self.head(t["closed"])))
+        self.age()
+        for n in names:
+            self.set_age(t[n], 0.01 if n == "fresh" else 0.2)
+        self.write(self.root + "/.disk-guard/approved")
+        self.write(self.root + "/free", "100")
+        p = subprocess.Popen(["sleep", "60"], cwd=t["busy"], start_new_session=True)
+        try:
+            self.guard("alert", PATH=path)
+            self.assertTrue(self.has(t["merged"], "node_modules"))
+            self.guard("check", PATH=path)
+        finally:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+        self.assertFalse(self.has(t["merged"], "node_modules"))
+        self.assertTrue(self.has(t["merged"], "src/a.js"))
+        for n in names[1:]:
+            self.assertTrue(self.has(t[n], "node_modules"), n)
+        self.assertTrue(self.has(self.control, "node_modules"), "there was space, so an idle one without a merge stays")
+
+    def test_no_answer_from_github_leaves_the_idle_rule(self):
+        t = self.tree("t")
+        path = self.github(broken=True)
+        self.age()
+        self.set_age(t, 0.2)
+        self.cleans_only_control(t + "/node_modules", PATH=path)
+
+    def test_empty_folders_and_logs_in_target_do_not_keep_it(self):
+        a = self.tree("a")
+        for t in (self.control, a):
+            self.write(t + "/target/CACHEDIR.TAG")
+            self.write(t + "/target/core.log")
+            os.makedirs(t + "/target/tmp")
+            os.makedirs(t + "/target/fix-tests")
+        self.write(a + "/target/fix-tests/x")
+        self.age()
+        self.cleans_only_control(a + "/target/fix-tests/x")
+        self.assertFalse(self.has(self.control, "target"))
 
     def test_two_cleans_at_once(self):
         self.age()

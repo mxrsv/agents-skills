@@ -4,14 +4,16 @@
   disk-guard.py list     what could be removed now, with sizes; removes nothing
   disk-guard.py clean    remove it, longest unused first, until FULL_ENOUGH_GB are free (--all: everything listed).
                          Needs ~/.disk-guard/approved, or --owner-said-yes for this one run
-  disk-guard.py check    below LOW_GB free: clean if ~/.disk-guard/approved exists, then notify. load-gate.cjs starts
-                         it when an agent runs any node command, at most hourly
+  disk-guard.py check    clean what is finished, and below LOW_GB free also what is idle, if ~/.disk-guard/approved
+                         exists; then notify. load-gate.cjs starts it when an agent runs any node command, at most hourly
   disk-guard.py alert    below LOW_GB free: only notify. For launchd, which macOS does not let into ~/Documents
 
 Removes only node_modules, target, .build and .next that carry the mark of the tool that made them, that git
 ignores, that hold no tracked file, key pair or other repo, and nothing near the top that looks made by hand (in target
 and .build: any name the tool does not make). The worktree must be linked, unlocked, hold no other repo, have no change, agent transcript or test run
-for IDLE_DAYS (TIGHT_IDLE_DAYS when under TIGHT_GB are free), and no process may use it. Never a main checkout, ~/scratch, ~/.t3/scratch or what a symlink in any of
+for IDLE_DAYS (LOW_IDLE_DAYS when under LOW_GB are free), and no process may use it. A finished worktree waits only
+FINISHED_IDLE_DAYS, however much is free: its pull request is merged at this very commit, no other is open for the
+branch and nothing is uncommitted. Never a main checkout, ~/scratch, ~/.t3/scratch or what a symlink in any of
 these places leads to. When a check fails or cannot be made, the folder stays. A worktree's folders are first moved
 aside together and checked again, so nothing is half deleted.
 Not seen: scripts that import from another worktree by path, and edits to packages under .build/checkouts.
@@ -26,7 +28,9 @@ REPOS = [USER + "/Documents/Development", USER + "/Projects"]
 KEEP = [os.path.realpath(USER + p) for p in ("/scratch", "/.t3/scratch")]
 HOME, LOG = USER + "/.disk-guard", USER + "/scripts/logs/disk-guard.log"
 LOW_GB, FULL_ENOUGH_GB, IDLE_DAYS = 40, 60, 3
-TIGHT_GB, TIGHT_IDLE_DAYS = 20, 1  # owner, 2026-12-23: 46 GB sat in worktrees used within two days while 14 GB were free
+LOW_IDLE_DAYS = 1  # owner, 2026-12-24: with 3 days, 11 cleans in a row freed nothing while 49 GB sat in worktrees
+FINISHED_IDLE_DAYS = 1 / 24
+TIGHT_GB = 20  # only for the wording of the alert
 idle_limit = IDLE_DAYS  # set by survey() for the whole run
 # folder: what it is rebuilt from (beside it), and what only its tool puts inside
 KINDS = {
@@ -38,7 +42,7 @@ KINDS = {
 # What the tools put at the top of these folders; any other name may be someone's own file, so the folder stays.
 USUAL = {
     "target": r"debug|release|clippy|nextest|flycheck\d*|rust-analyzer|CACHEDIR\.TAG|\.rustc_info\.json"
-              r"|\.rustdoc_fingerprint\.json|\.cargo-lock|\.DS_Store|(?:aarch64|arm64\w*|armv\d\w*|x86_64\w*|i686|riscv\w*|thumb\w*|wasm32)-[a-z0-9_-]+",
+              r"|\.rustdoc_fingerprint\.json|\.cargo-lock|\.DS_Store|(?:aarch64|arm64\w*|armv\d\w*|x86_64\w*|i686|riscv\w*|thumb\w*|wasm32)-[a-z0-9_-]+|[\w.-]+\.log",
     ".build": r"debug|release|out|checkouts|repositories|artifacts|plugins|registry|index-build|prebuilts|CACHEDIR\.TAG|manifest\.(?:pif|db)"
               r"|build\.db|workspace-state\.json|plugin-tools\.yaml|(?:debug|release)\.yaml|\.lock|\.buildSystem_\w+|\.DS_Store|[^/]+\.app|(?:arm64\w*|x86_64)-apple-[a-z0-9.]+",
 }
@@ -140,7 +144,8 @@ def look_through(folder):
     for n in os.listdir(folder):
         full, usual = folder + "/" + n, USUAL.get(kind)
         plain = not os.path.isdir(full)
-        if (usual and not re.fullmatch(usual, n) or kind == "node_modules" and plain and not n.startswith(".")
+        empty = kind == "target" and os.path.isdir(full) and not os.path.islink(full) and not os.listdir(full)  # cargo leaves tmp
+        if (usual and not empty and not re.fullmatch(usual, n) or kind == "node_modules" and plain and not n.startswith(".")
                 or n.endswith(".app") and not os.path.exists(full + "/Contents/Info.plist") or plain and re.search(r"-(?:apple|linux|unknown|pc)", n)):
             why = "%s holds %s, which its tool did not make" % (kind, n)
     fetched = (folder + "/checkouts/", folder + "/repositories/") if folder.endswith("/.build") else ()
@@ -195,7 +200,7 @@ def last_used(tree):
         pass
     except (ValueError, AttributeError, TypeError) as e:
         raise RuntimeError("load-guard state is unreadable: %s" % e)
-    if time.time() - newest > idle_limit * 86400 and os.path.isdir(chats):  # slow, so only when nothing else shows use
+    if time.time() - newest > FINISHED_IDLE_DAYS * 86400 and os.path.isdir(chats):  # slow, so only when nothing else shows use
         newest = max(newest, last_mentioned(tree, gitdir.split("/.git/worktrees/")[0]))
     return newest
 
@@ -214,6 +219,22 @@ def last_mentioned(tree, main):
                 for t in re.findall(r'"timestamp":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)', line)[-1:]:
                     newest = max(newest, datetime.datetime.fromisoformat(t + "+00:00").timestamp())
     return newest
+
+
+def finished(tree):
+    """Whether GitHub merged this worktree's branch at the commit it is on, with nothing uncommitted. No answer: no."""
+    try:
+        branch = git(tree, "symbolic-ref", "-q", "--short", "HEAD", ok=(0, 1)).strip()
+        origin = git(tree, "remote", "get-url", "origin", ok=(0, 2)).strip()
+        repo = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", origin)
+        if not branch or not repo or git(tree, "status", "--porcelain").strip():
+            return False
+        prs = json.loads(run(shutil.which("gh") or "/opt/homebrew/bin/gh", "pr", "list", "-R", repo[1], "--head", branch, "--state", "all", "--json", "state,headRefOid"))
+        head = git(tree, "rev-parse", "HEAD").strip()
+        return any(p["state"] == "MERGED" and p["headRefOid"] == head for p in prs) and not any(p["state"] == "OPEN" for p in prs)
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
+        log("ERROR could not ask whether %s is merged: %s" % (tree, e))
+        return False
 
 
 def git_dir(tree):
@@ -239,11 +260,13 @@ def in_use(tree, opened, aside=()):
 
 
 def inspect(tree, opened, every=()):
-    folders, links, idle, odd = [], [], 0, {}
+    folders, links, idle, odd, done, limit = [], [], 0, {}, False, idle_limit
     try:
         folders, links, repos, unmarked = outputs(tree)
         idle = (time.time() - last_used(tree)) / 86400
-        why = "another repo lives inside it" if repos or any(inside(o, tree) and norm(o) != norm(tree) for o in every) else "used %.1f days ago" % idle if idle < idle_limit else ""
+        if folders and idle >= FINISHED_IDLE_DAYS and finished(tree):
+            done, limit = True, FINISHED_IDLE_DAYS
+        why = "another repo lives inside it" if repos or any(inside(o, tree) and norm(o) != norm(tree) for o in every) else "used %.1f days ago" % idle if idle < limit else ""
         if not why:
             folders = [f for f in folders if disposable(tree, f)]
             seen = {f: look_through(f) for f in folders}
@@ -252,10 +275,10 @@ def inspect(tree, opened, every=()):
                 raise RuntimeError("another repo lives inside a build folder")
             folders = [f for f in folders if f not in odd]
             idle = min([idle] + [(time.time() - seen[f][0]) / 86400 for f in folders])
-            why = "built %.1f days ago" % idle if idle < idle_limit else "a process is using it" if in_use(tree, opened) else ""
+            why = "built %.1f days ago" % idle if idle < limit else "a process is using it" if in_use(tree, opened) else ""
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
         why = "could not check: %s" % e
-    return {"tree": tree, "folders": folders, "links": links, "idle": idle, "why": why, "odd": odd}
+    return {"tree": tree, "folders": folders, "links": links, "idle": idle, "why": why, "odd": odd, "finished": done}
 
 
 def size_gb(folder):
@@ -276,7 +299,7 @@ def free_of_links(tree, folders, links):
 
 def survey():
     global idle_limit
-    idle_limit = TIGHT_IDLE_DAYS if free_gb() < TIGHT_GB else IDLE_DAYS
+    idle_limit = LOW_IDLE_DAYS if free_gb() < LOW_GB else IDLE_DAYS
     opened = open_paths()
     linked, mains, every = find_worktrees()
     with ThreadPoolExecutor(6) as pool:
@@ -290,7 +313,7 @@ def survey():
         trees = [t for t in trees if t["folders"] or t["odd"]]
         for t, gb in zip(trees, pool.map(lambda t: [size_gb(f) for f in t["folders"]], trees)):
             t["sizes"], t["gb"] = dict(zip(t["folders"], gb)), sum(gb)
-    return sorted(trees, key=lambda t: -t["idle"])
+    return sorted(trees, key=lambda t: (not t["finished"], -t["idle"]))
 
 
 def delete(path):
@@ -357,7 +380,7 @@ def leftovers(tree):
         delete(e.path)
 
 
-def clean(everything=False):
+def clean(everything=False, only_finished=False):
     """(GB removed, how many worktrees or repos failed). Raises when nothing could be looked at."""
     os.makedirs(HOME, exist_ok=True)
     lock = open(HOME + "/lock", "w")
@@ -375,8 +398,8 @@ def clean(everything=False):
     trees = survey()
     failed += len(SKIPPED)
     for t in [t for t in trees if not t["why"] and t["folders"]]:
-        # What was used in the last three days goes only as far as it takes to leave the danger zone.
-        if not everything and free_gb() >= (FULL_ENOUGH_GB if t["idle"] >= IDLE_DAYS else LOW_GB):
+        # A finished worktree always goes; one used in the last three days only until the danger zone is left.
+        if not t["finished"] and (only_finished or not everything and free_gb() >= (FULL_ENOUGH_GB if t["idle"] >= IDLE_DAYS else LOW_GB)):
             break
         try:
             now = inspect(t["tree"], open_paths(), t["every"])  # someone may have come back since the survey
@@ -421,10 +444,10 @@ def approved():
 
 def check(may_clean=True):
     if free_gb() >= LOW_GB:
-        return rearm("low", "tight")
+        rearm("low", "tight")
     if approved() and may_clean:
         try:
-            gone, failed = clean()
+            gone, failed = clean(only_finished=free_gb() >= LOW_GB)
             if gone >= 0.5:
                 notify("cleaned", "Da don %.0f GB do build cu, con %d GB trong" % (gone, free_gb()), always=True)
             if failed:
@@ -444,7 +467,7 @@ def show():
     trees = survey()
     for t in trees:
         t["why"] = t["why"] or ("" if t["folders"] else next(iter(t["odd"].values())))
-        print("%-6s %5.1f GB  idle %5.1f d  %s%s" % ("keep" if t["why"] else "REMOVE", t["gb"], t["idle"], t["tree"].replace(USER, "~"), "  (%s)" % t["why"] if t["why"] else ""))
+        print("%-6s %5.1f GB  idle %5.1f d  %s%s" % ("keep" if t["why"] else "REMOVE", t["gb"], t["idle"], t["tree"].replace(USER, "~"), "  (%s)" % t["why"] if t["why"] else "  (merged)" if t["finished"] else ""))
     go = [t for t in trees if not t["why"]]
     print("can remove %.1f GB in %d worktrees, keep %.1f GB in %d; %.1f GB free" % (
         sum(t["gb"] for t in go), len(go), sum(t["gb"] for t in trees if t["why"]), len(trees) - len(go), free_gb()))
