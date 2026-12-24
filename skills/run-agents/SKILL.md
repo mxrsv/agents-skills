@@ -34,7 +34,7 @@ Record `git rev-parse HEAD` as the baseline before the first wave; section 5 nee
   unless the owner gives a number; the rest go in the next wave.
 - **Later wave:** a task that needs another's result or edits the same file. No worktree unless the
   owner asks or a PR needs one.
-- **Brief:** goal, files it owns, files it must not touch, the check to run. A subagent knows nothing
+- **Brief:** goal, files it owns, files it must not touch, the risks to handle, the check to run. A subagent knows nothing
   else. It does not commit: parallel commits collide on the shared git index.
 
 ## 4. Build through
