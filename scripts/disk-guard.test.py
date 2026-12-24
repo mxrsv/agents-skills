@@ -512,18 +512,22 @@ class Case(unittest.TestCase):
             self.assertTrue(self.has(t[n], "node_modules"), n)
         self.assertTrue(self.has(self.control, "node_modules"), "there was space, so an idle one without a merge stays")
 
-    def vm(self, log, quiet=2, bundle="/vm_bundles/claudevm.bundle/rootfs.img", started=None):
+    def vm(self, log, quiet=2, bundle="/vm_bundles/claudevm.bundle/rootfs.img", name="com.apple.Virtualization.VirtualMachine", host="", host_quiet=2):
         """A guard that sees Claude's virtual machine hold the control worktree open; the machine started three hours ago."""
         path = self.root + "/Library/Logs/Claude/coworkd.log"
         self.write(path, log)
         os.utime(path, (time.time() - quiet * 3600,) * 2)
+        path = self.root + "/Library/Logs/Claude/cowork_vm_swift.log"
+        self.write(path, "[VM] 2026-01-01 00:00:00 [info] Process spawned: id=oneshot-long-ago name=x\n" + "".join(
+            "[VM] %s [info] Process spawned: id=%s name=x\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 2.5 * 3600)), i) for i in host.split()))
+        os.utime(path, (time.time() - host_quiet * 3600,) * 2)
         g = self.module()
         real = g.run
         def run(*c, **k):
             if "lsof" in c[0]:
                 return real(*c, **k) + "p999999\nn%s/Library/Application Support/Claude%s\nn%s/node_modules\n" % (self.root, bundle, self.control)
             if c[0] == "/bin/ps" and "999999" in c:
-                return time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(started or time.time() - 3 * 3600)) + "  /x/com.apple.Virtualization.VirtualMachine\n"
+                return time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(time.time() - 3 * 3600)) + "  /x/%s\n" % name
             return real(*c, **k)
         g.run = run
         return g
@@ -539,7 +543,7 @@ class Case(unittest.TestCase):
         self.age()
         old = self.vm_log(self.MADE + "oneshot-dead", hours=50)  # the machine was switched off while this ran
         done = self.vm_log(self.MADE + "oneshot-a1", "[process:oneshot-a1] runs in the spare sandbox spare-b2", self.MADE + "spare-b2", self.DONE + "oneshot-a1", self.DONE + "spa[KERNEL] re-b2")
-        self.vm(old + done).clean(True)
+        self.vm(old + done, host="oneshot-a1").clean(True)
         self.assertFalse(self.has(self.control, "node_modules"))
 
     def test_a_virtual_machine_that_may_be_working_holds_its_worktrees(self):
@@ -553,12 +557,54 @@ class Case(unittest.TestCase):
             "no log": dict(log=""),
             "log in another form": dict(log="[    0.070510] boot\nall is well\n"),
             "log of an earlier start": dict(log=self.vm_log(self.MADE + "oneshot-a1", self.DONE + "oneshot-a1", hours=9)),
+            "log cut off after the start": dict(log=done.split("\n", 3)[3]),
+            "log no longer copied": dict(log=done + "[KERNEL] 2026/12/24 04:59:02 [logger] not copying this log to the host (write /dev/hvc0: input/output error)\n"),
+            "started again under the same name": dict(log=done + self.vm_log(self.MADE + "oneshot-a1").split("\n", 3)[3]),
+            "the Mac knows of one more": dict(log=done, host="oneshot-a1 session-c3"),
+            "the Mac started one a moment ago": dict(log=done, host_quiet=0.5),
+            "a program that is no machine": dict(log=done, name="Claude"),
             "another machine": dict(log=done, bundle="/Docker.raw"),
         }
         for name, case in cases.items():
             with self.subTest(name):
                 self.vm(**case).clean(True)
                 self.assertTrue(self.has(self.control, "node_modules"))
+
+    def test_a_merged_worktree_an_agent_worked_in_stays(self):
+        names = ("parent", "relative", "asked")
+        t = {n: self.tree(n + "-tree") for n in names}
+        path = self.github(*[(n + "tree", "MERGED", self.head(t[n])) for n in names])
+        self.age()
+        for n in names:
+            self.set_age(t[n], 0.2)
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        commands = ["cd %s && ls" % t["parent"], "cd ../worktrees/relative-tree && ls", "nothing about it"]
+        self.write(self.root + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", self.root) + "/s.jsonl",
+                   "\n".join(json.dumps({"type": "assistant", "command": c, "timestamp": now}, separators=(",", ":")) for c in commands))
+        self.write(self.root + "/.disk-guard/approved")
+        self.write(self.root + "/free", "100")
+        self.guard("check", PATH=path)
+        self.assertFalse(self.has(t["asked"], "node_modules"))
+        self.assertTrue(self.has(t["parent"], "node_modules") and self.has(t["relative"], "node_modules"))
+
+    def test_with_space_a_merge_that_is_taken_back_stops_the_clean(self):
+        self.age()
+        g, answers = self.module(), [True, False]
+        g.free_gb = lambda: 100
+        g.finished = lambda tree: answers.pop(0)
+        g.clean(only_finished=True)
+        self.assertEqual(answers, [])
+        self.assertTrue(self.has(self.control, "node_modules"))
+
+    def test_colour_forced_by_the_calling_agent(self):
+        self.write(self.root + "/bin/show", "#!/bin/sh\necho \"$CLICOLOR_FORCE$GH_FORCE_TTY\"\n")
+        os.chmod(self.root + "/bin/show", 0o755)
+        g = self.module()
+        os.environ.update(CLICOLOR_FORCE="1", GH_FORCE_TTY="1")
+        try:
+            self.assertEqual(g.run(self.root + "/bin/show").strip(), "")
+        finally:
+            del os.environ["CLICOLOR_FORCE"], os.environ["GH_FORCE_TTY"]
 
     def test_no_answer_from_github_leaves_the_idle_rule(self):
         t = self.tree("t")
@@ -568,15 +614,16 @@ class Case(unittest.TestCase):
         self.cleans_only_control(t + "/node_modules", PATH=path)
 
     def test_empty_folders_and_logs_in_target_do_not_keep_it(self):
-        a = self.tree("a")
-        for t in (self.control, a):
+        a, b = self.tree("a"), self.tree("b")
+        for t in (self.control, a, b):
             self.write(t + "/target/CACHEDIR.TAG")
             self.write(t + "/target/core.log")
             os.makedirs(t + "/target/tmp")
             os.makedirs(t + "/target/fix-tests")
         self.write(a + "/target/fix-tests/x")
+        self.write(b + "/target/bench.log/results.json")
         self.age()
-        self.cleans_only_control(a + "/target/fix-tests/x")
+        self.cleans_only_control(a + "/target/fix-tests/x", b + "/target/bench.log/results.json")
         self.assertFalse(self.has(self.control, "target"))
 
     def test_two_cleans_at_once(self):
