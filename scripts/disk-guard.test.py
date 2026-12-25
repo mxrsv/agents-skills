@@ -480,10 +480,14 @@ class Case(unittest.TestCase):
         for branch, state, oid in prs:
             answers.setdefault(branch, []).append({"state": state, "headRefOid": oid, "holds": holds.get(branch)})
         self.write(self.root + "/bin/gh", "#!/usr/bin/python3\nimport json, sys\na, prs = sys.argv, %r\n" % answers + ("sys.exit(1)\n" if broken else """
-if a[1] == 'api':  # like GitHub: for a commit that main holds it names only the merged ones
+if a[1] == 'api':
     sha = a[2][len('repos/o/app/commits/'):-len('/pulls')]
     assert a[2] == 'repos/o/app/commits/%s/pulls' % sha
-    print(json.dumps([{'merged_at': 'x', 'head': {'sha': p['headRefOid'], 'ref': b}} for b in prs for p in prs[b] if p['state'] == 'MERGED' and sha in (p['headRefOid'], p.get('holds'))]))
+    known = [(b, p) for b in prs for p in prs[b] if sha in (p['headRefOid'], p.get('holds'))]
+    if not known:
+        print(json.dumps({'message': 'No commit found for SHA: ' + sha, 'status': '422'}))
+        sys.exit(1)
+    print(json.dumps([{'state': 'open' if p['state'] == 'OPEN' else 'closed', 'merged_at': 'x' if p['state'] == 'MERGED' else None, 'head': {'sha': p['headRefOid'], 'ref': b}} for b, p in known]))
 else:
     assert a[a.index('-R') + 1] == 'o/app'
     print(json.dumps(prs.get(a[a.index('--head') + 1], [])))
@@ -617,7 +621,7 @@ else:
         self.assertEqual([self.has(p, "node_modules") for p in twins], [False, True], "two worktrees with the same folder name")
 
     def test_a_merged_worktree_on_no_branch(self):
-        names = ("merged", "again", "behind", "dirty", "none")
+        names = ("merged", "again", "behind", "dirty", "none", "shared", "rebase")
         t = {n: self.tree(n) for n in names}
         for n in names:  # its own commit, because GitHub is asked about the commit
             self.write(t[n] + "/src/%s.js" % n)
@@ -626,7 +630,8 @@ else:
         for n in names:
             self.git("checkout", "-q", "--detach", cwd=t[n])
         self.write(t["dirty"] + "/src/new.js")
-        path = self.github(*[(n, "MERGED", heads[n]) for n in ("merged", "again", "dirty")], ("again", "OPEN", "0" * 40), ("behind", "MERGED", "1" * 40), holds={"behind": heads["behind"]})
+        os.makedirs(self.repo + "/.git/worktrees/rebase/rebase-merge")
+        path = self.github(*[(n, "MERGED", heads[n]) for n in ("merged", "again", "dirty", "shared", "rebase")], ("other", "OPEN", heads["shared"]), ("again", "OPEN", "0" * 40), ("behind", "MERGED", "1" * 40), holds={"behind": heads["behind"]})
         self.age()
         for n in names:
             self.set_age(t[n], 0.2)
@@ -634,6 +639,23 @@ else:
         self.write(self.root + "/free", "100")
         self.guard("check", PATH=path)
         self.assertEqual([n for n in names if not self.has(t[n], "node_modules")], ["merged"])
+        self.assertNotIn("could not ask", self.log())
+
+    def test_a_commit_made_while_github_answers(self):
+        t = self.tree("t")
+        self.github(("t", "MERGED", self.head(t)))
+        g, late = self.module(), False
+        run = g.run
+        def then_commit(*c, **k):
+            out = run(*((self.root + "/bin/gh",) + c[1:] if c[1] == "pr" else c), **k)
+            if c[1] == "pr" and late:
+                self.write(t + "/src/late.js")
+                self.commit(t)
+            return out
+        g.run = then_commit
+        self.assertTrue(g.finished(t))
+        late = True
+        self.assertFalse(g.finished(t))
 
     def test_with_space_a_merge_that_is_taken_back_stops_the_clean(self):
         self.age()

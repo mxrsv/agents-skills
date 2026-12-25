@@ -248,12 +248,21 @@ def finished(tree):
         branch = git(tree, "symbolic-ref", "-q", "--short", "HEAD", ok=(0, 1)).strip()
         origin = git(tree, "remote", "get-url", "origin", ok=(0, 2)).strip()
         repo = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", origin)
-        if not repo or git(tree, "status", "--porcelain").strip():
+        rebasing = any(os.path.exists(git_dir(tree) + "/rebase-" + n) for n in ("merge", "apply"))
+        if not repo or rebasing or git(tree, "status", "--porcelain").strip():
             return False
         gh, head = shutil.which("gh") or "/opt/homebrew/bin/gh", git(tree, "rev-parse", "HEAD").strip()
-        branches = {branch} if branch else {p["head"]["ref"] for p in json.loads(run(gh, "api", "repos/%s/commits/%s/pulls" % (repo[1], head))) if p["merged_at"] and p["head"]["sha"] == head}
+        branches = {branch}
+        if not branch:
+            known = json.loads(run(gh, "api", "repos/%s/commits/%s/pulls" % (repo[1], head), ok=(0, 1)))
+            if isinstance(known, dict) and known["message"].startswith("No commit found"):  # never pushed
+                return False
+            if any(p["state"] == "open" for p in known):
+                return False
+            branches = {p["head"]["ref"] for p in known if p["merged_at"] and p["head"]["sha"] == head}
         prs = [p for b in branches for p in json.loads(run(gh, "pr", "list", "-R", repo[1], "--head", b, "--state", "all", "--limit", "200", "--json", "state,headRefOid"))]
-        return any(p["state"] == "MERGED" and p["headRefOid"] == head for p in prs) and not any(p["state"] == "OPEN" for p in prs)
+        merged = any(p["state"] == "MERGED" and p["headRefOid"] == head for p in prs) and not any(p["state"] == "OPEN" for p in prs)
+        return merged and git(tree, "rev-parse", "HEAD").strip() == head  # a commit may have come while GitHub answered
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
         log("ERROR could not ask whether %s is merged: %s" % (tree, e))
         return False
