@@ -13,7 +13,7 @@ ignores, that hold no tracked file, key pair or other repo, and nothing near the
 and .build: any name the tool does not make). The worktree must be linked, unlocked, hold no other repo, have no change, agent transcript or test run
 for IDLE_DAYS (LOW_IDLE_DAYS when under LOW_GB are free), and no process may use it. A finished worktree waits only
 FINISHED_IDLE_DAYS, however much is free: its pull request is merged at this very commit, no other is open for the
-branch and nothing is uncommitted. Never a main checkout, ~/scratch, ~/.t3/scratch or what a symlink in any of
+branch and nothing is uncommitted; on no branch, the one that pull request came from counts. Never a main checkout, ~/scratch, ~/.t3/scratch or what a symlink in any of
 these places leads to. When a check fails or cannot be made, the folder stays. A worktree's folders are first moved
 aside together and checked again, so nothing is half deleted.
 Claude's virtual machine holds every shared folder open; that counts as use only while it runs something (vm_is_idle).
@@ -242,16 +242,27 @@ def last_mentioned(tree, every=()):
 
 
 def finished(tree):
-    """Whether GitHub merged this worktree's branch at the commit it is on, with nothing uncommitted. No answer: no."""
+    """Whether GitHub merged this worktree's branch at the commit it is on, with nothing uncommitted. No answer: no.
+    On no branch, the branch is the one the merged pull request came from."""
     try:
         branch = git(tree, "symbolic-ref", "-q", "--short", "HEAD", ok=(0, 1)).strip()
         origin = git(tree, "remote", "get-url", "origin", ok=(0, 2)).strip()
         repo = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", origin)
-        if not branch or not repo or git(tree, "status", "--porcelain").strip():
+        rebasing = any(os.path.exists(git_dir(tree) + "/rebase-" + n) for n in ("merge", "apply"))
+        if not repo or rebasing or git(tree, "status", "--porcelain").strip():
             return False
-        prs = json.loads(run(shutil.which("gh") or "/opt/homebrew/bin/gh", "pr", "list", "-R", repo[1], "--head", branch, "--state", "all", "--limit", "200", "--json", "state,headRefOid"))
-        head = git(tree, "rev-parse", "HEAD").strip()
-        return any(p["state"] == "MERGED" and p["headRefOid"] == head for p in prs) and not any(p["state"] == "OPEN" for p in prs)
+        gh, head = shutil.which("gh") or "/opt/homebrew/bin/gh", git(tree, "rev-parse", "HEAD").strip()
+        branches = {branch}
+        if not branch:
+            known = json.loads(run(gh, "api", "repos/%s/commits/%s/pulls" % (repo[1], head), ok=(0, 1)))
+            if isinstance(known, dict) and known["message"].startswith("No commit found"):  # never pushed
+                return False
+            if any(p["state"] == "open" for p in known):
+                return False
+            branches = {p["head"]["ref"] for p in known if p["merged_at"] and p["head"]["sha"] == head}
+        prs = [p for b in branches for p in json.loads(run(gh, "pr", "list", "-R", repo[1], "--head", b, "--state", "all", "--limit", "200", "--json", "state,headRefOid"))]
+        merged = any(p["state"] == "MERGED" and p["headRefOid"] == head for p in prs) and not any(p["state"] == "OPEN" for p in prs)
+        return merged and git(tree, "rev-parse", "HEAD").strip() == head  # a commit may have come while GitHub answered
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
         log("ERROR could not ask whether %s is merged: %s" % (tree, e))
         return False
