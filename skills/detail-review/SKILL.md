@@ -1,6 +1,6 @@
 ---
 name: detail-review
-description: Deep, read-only detail review of a finished page, screen, or feature — grounds in repo rules and active specs, checks in-flight work, uses 1 fresh reviewer for a single UI surface or parallel seeded slices for multi-file code/copy/link audits, requires measured close-up evidence, and sorts faults into Fix now, Quick question, and Needs design. Use on "review tiểu tiết", "soi tiểu tiết", "detail review", or a deep post-build audit after the main flow works. Not for pre-code mocks (mock-review), structural break-testing (build-review), a screen that works but looks poor (polish-pass), a rule-by-rule UI check (kyant-ui-rules) or diff correctness (/code-review).
+description: Deep, read-only detail review of a finished page, screen, or feature — grounds in repo rules and active specs, checks in-flight work, uses 1 fresh reviewer for a single UI surface or parallel seeded slices for multi-file code/copy/link audits, requires measured close-up evidence, and sorts faults into Fix now, Quick question, and Needs design. Use on "review tiểu tiết", "soi tiểu tiết", "detail review", or a deep post-build audit after the main flow works. Not for pre-code mocks (mock-review), structural break-testing (build-review), a screen that works but looks poor (polish-pass), a rule-by-rule UI check (kyant-ui-rules), whether the screen says what an action did (ux-state-review) or diff correctness (/code-review).
 argument-hint: "<page, screen or feature> [running URL] [slices]"
 ---
 
