@@ -59,7 +59,7 @@ CACHES = {
     "/.cache/cargo-target/debug": (".fingerprint", r"(?:\S*/)?(?:cargo|rustc)(?:\s|$)"),
     "/.cache/cargo-target/release": (".fingerprint", r"(?:\S*/)?(?:cargo|rustc)(?:\s|$)"),
     "/Library/Caches/go-build": ("00", r"(?:\S*/)?go(?:\s|$)"),
-    "/.npm/_cacache": ("content-v2", r"(?:\S*node\s+)?(?:\S*/)?(?:npx(?:-cli\.js)?|npm(?:-cli\.js)?\s+(?:.*\s)?(?:i|install|ci|add|update|up|exec|x|create|init|cache))(?:\s|$)"),
+    "/.npm/_cacache": ("content-v2", r"(?:\S*node\s+)?(?:\S*/)?(?:npx(?:-cli\.js)?|npm(?:-cli\.js)?\s+(?:.*\s)?(?:i|it|install\S*|ci|cit|clean-install\S*|add|update|up|exec|x|create|init|cache))(?:\s|$)"),
 }
 SKIPPED = []  # repos git could not answer for
 
@@ -469,58 +469,46 @@ def cache_busy(path, tool, opened):
     return bool(re.search("^" + tool, commands, re.M)) or in_use(path, opened)
 
 
-def caches():
-    """(cache, its tool's commands, idle days, why it stays or "") for each one there is."""
-    found = []
-    for rel, (mark, tool) in CACHES.items():
-        path, why, newest = USER + rel, "", 0
-        if not os.path.isdir(path + "/" + mark):
-            continue
-        try:
-            if os.path.realpath(path) != path:
-                why = "a link leads to it"
-            elif any(BY_HAND.fullmatch(n) for n in os.listdir(path)):
-                why = "holds a file that looks made by hand"
-            else:
-                for d, _, files in os.walk(path):
-                    newest = max([newest, os.lstat(d).st_mtime] + [os.lstat(d + "/" + f).st_mtime for f in files])
-                if time.time() - newest < LOW_IDLE_DAYS * 86400:
-                    why = "used %.1f days ago" % ((time.time() - newest) / 86400)
-                elif cache_busy(path, tool, open_paths()):
-                    why = "a process is using it"
-        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:  # also a file that went away: its tool is at work
-            why = "could not check: %s" % e
-        found.append((path, tool, (time.time() - newest) / 86400 if newest else 0, why))
-    return found
+def cache_state(path, tool):
+    """(idle days, why it stays or "")."""
+    newest = 0
+    try:
+        if os.path.realpath(path) != path:
+            return 0, "a link leads to it"
+        if any(BY_HAND.fullmatch(n) for n in os.listdir(path)):
+            return 0, "holds a file that looks made by hand"
+        if os.path.exists(path + "/fuzz"):  # what go found by fuzzing takes long to find again
+            return 0, "holds fuzzing results"
+        for d, _, files in os.walk(path):
+            newest = max([newest, os.lstat(d).st_mtime] + [os.lstat(d + "/" + f).st_mtime for f in files])
+        idle = (time.time() - newest) / 86400
+        return idle, "used %.1f days ago" % idle if idle < LOW_IDLE_DAYS else "a process is using it" if cache_busy(path, tool, open_paths()) else ""
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:  # also a file that went away: its tool is at work
+        return 0, "could not check: %s" % e
 
 
-def clean_caches(everything):
-    """GB removed. A cache is first moved aside and checked again, so its tool never loses it half-way."""
-    gone = 0
-    for rel, (mark, tool) in CACHES.items():  # a clean that was cut off
-        parent = os.path.dirname(USER + rel)
-        for n in os.listdir(parent) if os.path.isdir(parent) else []:
-            if n.startswith(ASIDE) and os.path.isdir(parent + "/" + n + "/" + mark) and not cache_busy(parent + "/" + n, tool, open_paths()):
-                log("REMOVING leftover %s/%s" % (parent, n))
-                delete(parent + "/" + n)
-    for path, tool, _, why in caches() if everything or free_gb() < LOW_GB else []:
-        if why or not everything and free_gb() >= LOW_GB:
-            continue
-        gb, aside = size_gb(path), "%s/%s%d" % (os.path.dirname(path), ASIDE, time.time_ns())
-        os.rename(path, aside)
-        busy = True
-        try:
-            busy = cache_busy(aside, tool, open_paths())
-        finally:
-            if busy and not os.path.lexists(path):
-                os.rename(aside, path)
-        if busy:
-            log("KEPT %s: a process began to use it" % path)
-            continue
-        log("REMOVING %s" % path)
-        delete(aside)
-        gone += gb
-    return gone
+def clean_cache(path, mark, tool):
+    """GB removed. The cache is first moved aside and checked again, so its tool never loses it half-way."""
+    parent, name = os.path.split(path)
+    for n in os.listdir(parent) if os.path.isdir(parent) else []:  # left by a clean that was cut off
+        if re.fullmatch(ASIDE + r"\d+-" + re.escape(name), n) and not cache_busy(parent + "/" + n, tool, open_paths()):
+            log("REMOVING leftover %s/%s" % (parent, n))
+            delete(parent + "/" + n)
+    if free_gb() >= LOW_GB or not os.path.isdir(path + "/" + mark) or cache_state(path, tool)[1]:
+        return 0
+    gb, aside, busy = size_gb(path), "%s/%s%d-%s" % (parent, ASIDE, time.time_ns(), name), True
+    os.rename(path, aside)
+    try:
+        busy = cache_busy(aside, tool, open_paths())
+    finally:
+        if busy and not os.path.lexists(path):
+            os.rename(aside, path)
+    if busy:
+        log("KEPT %s: a process began to use it" % path)
+        return 0
+    log("REMOVING %s" % path)
+    delete(aside)
+    return gb
 
 
 def clean(everything=False, only_finished=False):
@@ -559,12 +547,12 @@ def clean(everything=False, only_finished=False):
         except Exception as e:
             failed += 1
             log("ERROR %s: %s" % (t["tree"], e))
-    if not only_finished:
+    for rel, (mark, tool) in CACHES.items():
         try:
-            gone += clean_caches(everything)
+            gone += clean_cache(USER + rel, mark, tool)
         except Exception as e:
             failed += 1
-            log("ERROR caches: %s" % e)
+            log("ERROR %s: %s" % (USER + rel, e))
     log("CLEANED %.1f GB: %.1f GB free before, %.1f GB after" % (gone, before, free_gb()))
     return gone, failed
 
@@ -620,7 +608,8 @@ def show():
     go = [t for t in trees if not t["why"]]
     print("can remove %.1f GB in %d worktrees, keep %.1f GB in %d; %.1f GB free" % (
         sum(t["gb"] for t in go), len(go), sum(t["gb"] for t in trees if t["why"]), len(trees) - len(go), free_gb()))
-    for path, _, idle, why in caches():
+    for path, tool in [(USER + rel, tool) for rel, (mark, tool) in CACHES.items() if os.path.isdir(USER + rel + "/" + mark)]:
+        idle, why = cache_state(path, tool)
         print("%-6s %5.1f GB  idle %5.1f d  %s  (cache, goes below %d GB free%s)" % ("keep" if why or free_gb() >= LOW_GB else "REMOVE", size_gb(path), idle, path.replace(USER, "~"), LOW_GB, "; " + why if why else ""))
     for repo in SKIPPED:
         print("NOT CHECKED, git failed: " + repo)

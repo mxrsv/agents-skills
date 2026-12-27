@@ -519,7 +519,7 @@ class Case(unittest.TestCase):
         self.assertEqual(len(self.left(found)), 3)
 
     def test_a_cache_in_use_stays(self):
-        for commands, held, stays in (("/opt/homebrew/bin/go build ./...", (), "go-build"), ("npm install", (), "_cacache"), ("node /x/bin/npm ci", (), "_cacache"),
+        for commands, held, stays in (("/opt/homebrew/bin/go build ./...", (), "go-build"), ("npm install", (), "_cacache"), ("npm install-test", (), "_cacache"), ("node /x/bin/npm ci", (), "_cacache"),
                                       ("/x/bin/cargo test", (), "debug"), ("", (".cache/cargo-target/debug/.cargo-lock",), "debug")):
             found = self.caches()
             g = self.quiet(commands + "\nnpm run dev\n/x/django go.py\n", [self.root + "/" + h for h in held])
@@ -528,37 +528,78 @@ class Case(unittest.TestCase):
             self.assertEqual(self.left(found), [stays], commands)
 
     def test_a_cache_that_is_new_linked_or_not_the_tools_own_stays(self):
-        cargo, go, npm = found = self.caches()
-        self.write(cargo + "/notes.md")
-        os.utime(cargo + "/notes.md", (OLD, OLD))
-        os.utime(go + "/00/a-d", (time.time() - 2.5 * 3600,) * 2)
-        shutil.move(npm, self.root + "/elsewhere")
-        os.symlink(self.root + "/elsewhere", npm)
-        g = self.quiet()
-        g.free_gb = lambda: 30
+        def by_hand(c):
+            self.write(c + "/notes.md")
+        def fuzzed(c):
+            self.write(c + "/fuzz/a")
+        def linked(c):
+            shutil.move(c, self.root + "/elsewhere")
+            os.symlink(self.root + "/elsewhere", c)
+        def recent(c):
+            pass
+        for number, spoil in ((0, by_hand), (1, fuzzed), (2, linked), (1, recent)):
+            found = self.caches()
+            spoil(found[number])
+            self.age()
+            if spoil is recent:
+                os.utime(found[1] + "/00/a-d", (time.time() - 2.5 * 3600,) * 2)
+            g = self.quiet()
+            g.free_gb = lambda: 30
+            g.clean()
+            self.assertEqual(self.left(found), [os.path.basename(found[number])], spoil.__name__)
+            if spoil is linked:
+                self.assertTrue(self.has(self.root, "elsewhere/content-v2/sha512/00/a"))
+                os.unlink(found[number])
+            else:
+                shutil.rmtree(found[number])
+
+    def test_caches_go_one_by_one_until_there_is_space(self):
+        found, g, free = self.caches(), self.quiet(), [30]
+        delete, g.free_gb = g.delete, lambda: free[0]
+        def enough(path):
+            free[0] = 50 if "/.cache/" in path else free[0]
+            delete(path)
+        g.delete = enough
         g.clean()
-        self.assertEqual(len(self.left(found)), 3)
-        self.assertTrue(self.has(self.root, "elsewhere/content-v2/sha512/00/a"))
-        self.assertFalse(self.has(self.control, "node_modules"))
+        self.assertEqual(self.left(found), ["go-build", "_cacache"])
+
+    def test_one_cache_that_fails_does_not_stop_the_others(self):
+        found, g = self.caches(), self.quiet()
+        delete, g.free_gb = g.delete, lambda: 30
+        def fails(path):
+            if path.endswith("-go-build"):
+                raise OSError("stuck")
+            delete(path)
+        g.delete = fails
+        self.assertEqual(g.clean()[1], 1)
+        self.assertEqual(self.left(found), [])
+        self.assertEqual(len(os.listdir(self.root + "/Library/Caches")), 1)
 
     def test_a_tool_that_starts_while_its_cache_is_moved_gets_it_back(self):
-        found, g, asked = self.caches(), self.quiet(), []
+        found, g, moved = self.caches(), self.quiet(), []
         g.free_gb = lambda: 30
-        busy = g.cache_busy
-        def starts(path, *a):
-            asked.append(path)
-            return g.ASIDE in path or busy(path, *a)
-        g.cache_busy = starts
+        def open_paths():  # the tool has a file open that was moved with its cache
+            aside = [p + "/" + n for p in map(os.path.dirname, found) for n in os.listdir(p) if n.startswith(g.ASIDE)]
+            moved.extend(aside)
+            return {a + "/open" for a in aside}
+        g.open_paths = open_paths
         g.clean()
         self.assertEqual(len(self.left(found)), 3)
-        self.assertTrue(any(g.ASIDE in p for p in asked))
+        self.assertEqual(len(moved), 3)
         self.assertTrue(self.has(found[1], "00/a-d"))
 
     def test_a_cache_left_aside_by_a_cut_off_clean_goes(self):
         found, g = self.caches(), self.quiet()
-        os.rename(found[1], os.path.dirname(found[1]) + "/" + g.ASIDE + "1")
+        aside = os.path.dirname(found[1]) + "/" + g.ASIDE + "1-go-build"
+        os.rename(found[1], aside)
+        shutil.rmtree(aside + "/00")  # it was cut off after the mark was gone
+        self.write(aside + "/01/b-d")
         g.free_gb = lambda: 100
-        g.clean()
+        g.open_paths = lambda: {aside + "/01/b-d"}
+        g.clean(only_finished=True)
+        self.assertTrue(self.has(aside))
+        g.open_paths = set
+        g.clean(only_finished=True)
         self.assertEqual(os.listdir(self.root + "/Library/Caches"), [])
         self.assertEqual(len(self.left(found)), 2)
 
