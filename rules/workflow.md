@@ -21,11 +21,9 @@ Before any change except plain docs or copy, trace the real code for what can go
 
 ## 4. Verify
 
-| Method | Pass |
-| --- | --- |
-| Automated | Required tests, lint, scripts and builds succeed on current inputs. |
-| Agent review | Inspection, interaction or rendered comparison demonstrates the outcome. |
-| Owner evaluation | The owner explicitly accepts the decision or result. |
+- **Automated:** Required tests, lint, scripts and builds succeed on current inputs.
+- **Agent review:** Inspection, interaction or rendered comparison demonstrates the outcome.
+- **Owner evaluation:** The owner explicitly accepts the decision or result.
 
 Exercise the user path and named risks. Recheck changed inputs. Investigate flaky failures without retries for green. Never weaken checks to pass. Correct defective checks separately and disclose why.
 
