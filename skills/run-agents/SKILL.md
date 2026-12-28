@@ -40,7 +40,7 @@ Record `git rev-parse HEAD` as the baseline before the first wave; section 5 nee
 ## 4. Build through
 
 After each wave, in the same turn: run the repo's checks yourself (the done check), read each task's diff, commit
-only verified work with `git commit -- <paths>` (it takes the whole file, so nothing unverified may
+only verified work, one commit per complete step, with `git commit -- <paths>` (it takes the whole file, so nothing unverified may
 sit in those paths), update the spec's `## Status`, start the next wave. Waiting for agents is not a stop.
 
 Stop only for:
@@ -65,7 +65,7 @@ or touch the files it left dirty wait; the rest finish.
 
 After the last wave, never per task, skipped only if no file changed: run the `code-reviewer` agent on
 `<baseline>..HEAD`. Without that range it reads only the last commit. Fix its confirmed blocker, high
-and medium findings in the work just built, re-run the checks, commit. Report the rest. A blocker you
+and medium findings in the work just built, re-run the checks, fold or commit per `~/.claude/CLAUDE.md`. Report the rest. A blocker you
 cannot resolve means the work is not done: say so.
 
 A plain review ask goes to built-in `/code-review`; the `code-reviewer` agent only when the owner asks for severity ranks. Spawn reviewers directly only for what it
