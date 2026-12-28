@@ -27,9 +27,9 @@ When I need to make a decision, manually test something or provide information b
 
 🎯 <việc>: <đang tới đâu>
 
-🔍 Đã kiểm: <thử gì, ra sao>. Chưa kiểm: <còn thiếu hoặc đang đoán gì>
+🔍 Đã kiểm: <thử gì, ra sao>. Chưa kiểm: <còn thiếu hoặc đang đoán gì>. Sai thì khó sửa nhất: <chỗ nào; bỏ nếu không xin duyệt>
 
-👉 Cần bro: <1 câu hỏi, hoặc các bước bấm thử và thế nào là pass>
+👉 Cần bro: <1 câu hỏi, hoặc các câu độc lập gom một lượt, hoặc các bước bấm thử và thế nào là pass>
 
 💡 Tôi khuyên: <hướng>, vì <lý do>
 
