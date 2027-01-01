@@ -26,7 +26,7 @@ EOF_MARK="__AGENT_RULES_EOF__"
 # takes a file of at most 64 KB. CLAUDE.md is private, so it is the only file the script itself contains.
 # Always-loaded rules are inlined in CLAUDE.md; downloading them too would load them twice.
 CLOUD_RAW="https://raw.githubusercontent.com/mxrsv/agents-skills/main"
-CLOUD_PATHS="agents rules/docs.md rules/frontend.md rules/github-actions.md rules-on-demand/visual-defaults.md templates/spec.template.md templates/mock-shell.html templates/mock-shell.v1.html scripts/check-mock-shell.sh scripts/check-mock-render.mjs scripts/check-mock-css.mjs scripts/mock-inventory.mjs scripts/mock-lib.mjs scripts/mock-stamp.sh scripts/layout-check.mjs scripts/docs-anchors.sh skills/build-review skills/detail-review skills/grilling skills/kyant-intent skills/kyant-ui-rules skills/mock-review skills/polish-pass skills/run-agents skills/tdd skills/write-rule"
+CLOUD_PATHS="agents rules/docs.md rules/frontend.md rules/github-actions.md rules-on-demand/visual-defaults.md templates/spec.template.md templates/mock-shell.html templates/mock-shell.v1.html scripts/check-mock-shell.sh scripts/check-mock-render.mjs scripts/check-mock-css.mjs scripts/mock-inventory.mjs scripts/mock-lib.mjs scripts/mock-stamp.sh scripts/layout-check.mjs scripts/docs-anchors.sh skills/build-review skills/detail-review skills/grilling skills/kyant-intent skills/kyant-ui-rules skills/mock-review skills/polish-pass skills/run-agents skills/tdd skills/ux-state-review skills/write-rule"
 CLOUD_MAX_BYTES=64000
 # Antigravity truncates a rule file over 24,000 bytes on a line boundary; refuse instead of losing the tail.
 GEMINI_MAX_BYTES=24000
