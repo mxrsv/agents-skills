@@ -17,6 +17,8 @@ branch and nothing is uncommitted; on no branch, the one that pull request came 
 these places leads to. When a check fails or cannot be made, the folder stays. A worktree's folders are first moved
 aside together and checked again, so nothing is half deleted.
 Claude's virtual machine holds every shared folder open; that counts as use only while it runs something (vm_is_idle).
+Below LOW_GB, when the worktrees were not enough, the caches in CACHES go too, if unused for LOW_IDLE_DAYS and their tool
+is not running.
 Not seen: scripts that import from another worktree by path, and edits to packages under .build/checkouts.
 """
 import calendar, collections, datetime, fcntl, json, os, re, shutil, signal, stat, subprocess, sys, time, unicodedata
@@ -31,7 +33,7 @@ HOME, LOG = USER + "/.disk-guard", USER + "/scripts/logs/disk-guard.log"
 VM_BUNDLE = "/Claude/vm_bundles/claudevm.bundle/"
 VM_LOG, VM_HOST_LOG = (USER + "/Library/Logs/Claude/" + n for n in ("coworkd.log", "cowork_vm_swift.log"))
 LOW_GB, FULL_ENOUGH_GB, IDLE_DAYS = 40, 60, 3
-LOW_IDLE_DAYS = 1  # owner, 2026-12-24: with 3 days, 11 cleans in a row freed nothing while 49 GB sat in worktrees
+LOW_IDLE_DAYS = 3 / 24  # owner, 2026-12-27: with one day it freed nothing at 18 GB free, because agents had used every worktree that day
 FINISHED_IDLE_DAYS = 1 / 24
 TIGHT_GB = 20  # only for the wording of the alert
 idle_limit = IDLE_DAYS  # set by survey() for the whole run
@@ -52,6 +54,13 @@ USUAL = {
 BY_HAND = re.compile(r"(?!swift-version--[0-9A-F]+\.txt$).*\.(?:md|markdown|txt|rtf|pdf|csv|docx?|xlsx?|png|jpe?g|gif|webp|heic|svg|psd|fig|mov|mp4|sqlite3?|p8|p12|pem|key|env)|\.env.*|wallet.*", re.I)
 BY_HAND_DEPTH = {"target": 3, ".build": 3, ".next": 1}  # deeper down the tools write such files themselves
 ASIDE = "disk-guard-aside-"
+# Caches a tool fills again by itself: what only that tool puts inside, and the commands that use it.
+CACHES = {
+    "/.cache/cargo-target/debug": (".fingerprint", r"(?:\S*/)?(?:cargo|rustc)(?:\s|$)"),
+    "/.cache/cargo-target/release": (".fingerprint", r"(?:\S*/)?(?:cargo|rustc)(?:\s|$)"),
+    "/Library/Caches/go-build": ("00", r"(?:\S*/)?go(?:\s|$)"),
+    "/.npm/_cacache": ("content-v2", r"(?:\S*node\s+)?(?:\S*/)?(?:npx(?:-cli\.js)?|npm(?:-cli\.js)?\s+(?:.*\s)?(?:i|it|install\S*|ci|cit|clean-install\S*|add|update|up|exec|x|create|init|cache))(?:\s|$)"),
+}
 SKIPPED = []  # repos git could not answer for
 
 
@@ -455,6 +464,53 @@ def leftovers(tree):
         delete(e.path)
 
 
+def cache_busy(path, tool, opened):
+    commands = run("/bin/ps", "-Awwxo", "command=")
+    return bool(re.search("^" + tool, commands, re.M)) or in_use(path, opened)
+
+
+def cache_state(path, tool):
+    """(idle days, why it stays or "")."""
+    newest = 0
+    try:
+        if os.path.realpath(path) != path:
+            return 0, "a link leads to it"
+        if any(BY_HAND.fullmatch(n) for n in os.listdir(path)):
+            return 0, "holds a file that looks made by hand"
+        if os.path.exists(path + "/fuzz"):  # what go found by fuzzing takes long to find again
+            return 0, "holds fuzzing results"
+        for d, _, files in os.walk(path):
+            newest = max([newest, os.lstat(d).st_mtime] + [os.lstat(d + "/" + f).st_mtime for f in files])
+        idle = (time.time() - newest) / 86400
+        return idle, "used %.1f days ago" % idle if idle < LOW_IDLE_DAYS else "a process is using it" if cache_busy(path, tool, open_paths()) else ""
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:  # also a file that went away: its tool is at work
+        return 0, "could not check: %s" % e
+
+
+def clean_cache(path, mark, tool):
+    """GB removed. The cache is first moved aside and checked again, so its tool never loses it half-way."""
+    parent, name = os.path.split(path)
+    for n in os.listdir(parent) if os.path.isdir(parent) else []:  # left by a clean that was cut off
+        if re.fullmatch(ASIDE + r"\d+-" + re.escape(name), n) and not cache_busy(parent + "/" + n, tool, open_paths()):
+            log("REMOVING leftover %s/%s" % (parent, n))
+            delete(parent + "/" + n)
+    if free_gb() >= LOW_GB or not os.path.isdir(path + "/" + mark) or cache_state(path, tool)[1]:
+        return 0
+    gb, aside, busy = size_gb(path), "%s/%s%d-%s" % (parent, ASIDE, time.time_ns(), name), True
+    os.rename(path, aside)
+    try:
+        busy = cache_busy(aside, tool, open_paths())
+    finally:
+        if busy and not os.path.lexists(path):
+            os.rename(aside, path)
+    if busy:
+        log("KEPT %s: a process began to use it" % path)
+        return 0
+    log("REMOVING %s" % path)
+    delete(aside)
+    return gb
+
+
 def clean(everything=False, only_finished=False):
     """(GB removed, how many worktrees or repos failed). Raises when nothing could be looked at."""
     os.makedirs(HOME, exist_ok=True)
@@ -491,6 +547,12 @@ def clean(everything=False, only_finished=False):
         except Exception as e:
             failed += 1
             log("ERROR %s: %s" % (t["tree"], e))
+    for rel, (mark, tool) in CACHES.items():
+        try:
+            gone += clean_cache(USER + rel, mark, tool)
+        except Exception as e:
+            failed += 1
+            log("ERROR %s: %s" % (USER + rel, e))
     log("CLEANED %.1f GB: %.1f GB free before, %.1f GB after" % (gone, before, free_gb()))
     return gone, failed
 
@@ -546,6 +608,9 @@ def show():
     go = [t for t in trees if not t["why"]]
     print("can remove %.1f GB in %d worktrees, keep %.1f GB in %d; %.1f GB free" % (
         sum(t["gb"] for t in go), len(go), sum(t["gb"] for t in trees if t["why"]), len(trees) - len(go), free_gb()))
+    for path, tool in [(USER + rel, tool) for rel, (mark, tool) in CACHES.items() if os.path.isdir(USER + rel + "/" + mark)]:
+        idle, why = cache_state(path, tool)
+        print("%-6s %5.1f GB  idle %5.1f d  %s  (cache, goes below %d GB free%s)" % ("keep" if why or free_gb() >= LOW_GB else "REMOVE", size_gb(path), idle, path.replace(USER, "~"), LOW_GB, "; " + why if why else ""))
     for repo in SKIPPED:
         print("NOT CHECKED, git failed: " + repo)
 
